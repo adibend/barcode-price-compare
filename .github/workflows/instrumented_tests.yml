@@ -32,10 +32,18 @@ jobs:
           api-level: 30
           arch: x86_64
           disable-animations: true
-          script: ./gradlew connectedDebugAndroidTest --stacktrace
+          script: |
+            ./gradlew connectedDebugAndroidTest assembleDebug --stacktrace
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell am start -W -n com.adibend.barcodeprice/.ui.MainActivity
+            sleep 8
+            adb exec-out screencap -p > app-screenshot.png
+            adb shell pidof com.adibend.barcodeprice
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: instrumented-test-reports
-          path: app/build/reports/androidTests
+          path: |
+            app/build/reports/androidTests
+            app-screenshot.png

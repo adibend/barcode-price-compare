@@ -28,7 +28,7 @@ android {
 
     defaultConfig {
         applicationId = "com.adibend.barcodeprice"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 37
         // CI passes its run number so every new APK installs over the old one.
         val buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
