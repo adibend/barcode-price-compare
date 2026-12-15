@@ -137,14 +137,10 @@ internal fun CompareScreen(
             modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = onOpenHistory) { Text(stringResource(R.string.history)) }
-                TextButton(onClick = { choosingLanguage = true }) { Text(stringResource(R.string.language)) }
+            Text(stringResource(R.string.title), style = MaterialTheme.typography.headlineSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onOpenHistory) { Text(stringResource(R.string.history)) }
+                OutlinedButton(onClick = { choosingLanguage = true }) { Text(stringResource(R.string.language)) }
             }
             DataStatus(state, onRefresh)
 
