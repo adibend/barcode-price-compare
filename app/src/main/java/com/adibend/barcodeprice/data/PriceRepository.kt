@@ -38,8 +38,10 @@ class DefaultPriceRepository @Inject constructor(
                 .onSuccess { return@withContext it }
                 .onFailure { file.delete() }
         }
-        runCatching { context.assets.open(FILE_NAME).use(PriceIndexParser::parseGzip) }
-            .getOrDefault(PriceData.EMPTY)
+        // The build tools unzip "prices.tsv.gz" into "prices.tsv" inside the APK.
+        listOf(BUNDLED_FILE_NAME, FILE_NAME).firstNotNullOfOrNull { name ->
+            runCatching { context.assets.open(name).use(PriceIndexParser::parseAny) }.getOrNull()
+        } ?: PriceData.EMPTY
     }
 
     override suspend fun refresh(): PriceData = withContext(Dispatchers.IO) {
@@ -67,5 +69,6 @@ class DefaultPriceRepository @Inject constructor(
 
     private companion object {
         const val FILE_NAME = "prices.tsv.gz"
+        const val BUNDLED_FILE_NAME = "prices.tsv"
     }
 }

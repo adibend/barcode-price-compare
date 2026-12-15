@@ -52,6 +52,14 @@ class PriceIndexParserTest {
         assertNull(data.lookup("12"))
     }
 
+    @Test
+    fun readsPlainAndGzippedFilesAlike() {
+        val plain = PriceIndexParser.parseAny(ByteArrayInputStream(SAMPLE.toByteArray()))
+        val zipped = PriceIndexParser.parseAny(ByteArrayInputStream(gzip(SAMPLE)))
+        assertEquals(2, plain.productCount)
+        assertEquals(2, zipped.productCount)
+    }
+
     @Test(expected = PriceIndexParser.FormatException::class)
     fun rejectsUnknownFormat() {
         PriceIndexParser.parseGzip(ByteArrayInputStream(gzip("hello\n")))

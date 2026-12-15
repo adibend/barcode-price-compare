@@ -1,5 +1,6 @@
 package com.adibend.barcodeprice.data
 
+import java.io.BufferedInputStream
 import java.io.BufferedReader
 import java.io.InputStream
 import java.util.zip.GZIPInputStream
@@ -19,6 +20,18 @@ object PriceIndexParser {
 
     fun parseGzip(input: InputStream): PriceData =
         GZIPInputStream(input).bufferedReader(Charsets.UTF_8).use(::parse)
+
+    /**
+     * Reads the list whether or not it is gzipped. The Android build unzips
+     * `.gz` files in assets, so the copy inside the APK is plain text.
+     */
+    fun parseAny(input: InputStream): PriceData {
+        val buffered = BufferedInputStream(input)
+        buffered.mark(2)
+        val isGzip = buffered.read() == 0x1f && buffered.read() == 0x8b
+        buffered.reset()
+        return if (isGzip) parseGzip(buffered) else buffered.bufferedReader(Charsets.UTF_8).use(::parse)
+    }
 
     fun parse(reader: BufferedReader): PriceData {
         val header = reader.readLine() ?: throw FormatException("Empty price file")
