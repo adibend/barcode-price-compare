@@ -37,6 +37,7 @@ class CompareViewModel @Inject constructor(
 ) : ViewModel() {
 
     private var data: PriceData = PriceData.EMPTY
+    private var pendingLookup: String? = null
     private val _uiState = MutableStateFlow(CompareUiState())
     val uiState: StateFlow<CompareUiState> = _uiState.asStateFlow()
 
@@ -44,10 +45,17 @@ class CompareViewModel @Inject constructor(
         viewModelScope.launch {
             use(repository.load())
             _uiState.update { it.copy(loading = false) }
+            pendingLookup?.let { lookup(it) }
+            pendingLookup = null
         }
     }
 
     fun lookup(rawBarcode: String) {
+        if (_uiState.value.loading) {
+            // Prices are still loading (e.g. a barcode passed in when the app opens).
+            pendingLookup = rawBarcode
+            return
+        }
         val input = rawBarcode.trim()
         val result = when {
             Barcodes.normalize(input) == null -> LookupResult.Invalid(input)

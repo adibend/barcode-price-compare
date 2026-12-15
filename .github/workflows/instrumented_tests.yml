@@ -7,10 +7,15 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   androidTest:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - name: Enable KVM group perms
         run: |
@@ -19,6 +24,12 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - uses: actions/checkout@v7
+
+      - name: Bundle the latest published prices
+        run: |
+          mkdir -p app/src/main/assets
+          gh release download latest --repo "$GITHUB_REPOSITORY" --pattern prices.tsv.gz \
+            --dir app/src/main/assets || echo "No published prices yet"
 
       - uses: actions/setup-java@v6
         with:
@@ -35,7 +46,7 @@ jobs:
           script: |
             ./gradlew connectedDebugAndroidTest assembleDebug --stacktrace
             adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell am start -W -n com.adibend.barcodeprice/.ui.MainActivity
+            adb shell am start -W -n com.adibend.barcodeprice/.ui.MainActivity --es barcode 7290000066318
             sleep 8
             adb exec-out screencap -p > app-screenshot.png
             adb shell pidof com.adibend.barcodeprice
@@ -47,3 +58,7 @@ jobs:
           path: |
             app/build/reports/androidTests
             app-screenshot.png
+
+      - name: Attach the emulator screenshot to the latest release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: gh release upload latest app-screenshot.png --clobber --repo "$GITHUB_REPOSITORY" || true

@@ -57,6 +57,19 @@ class CompareViewModelTest {
     }
 
     @Test
+    fun lookupWaitsForPricesToLoad() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<PriceData>()
+        val viewModel = CompareViewModel(object : PriceRepository {
+            override suspend fun load() = gate.await()
+            override suspend fun refresh() = gate.await()
+        })
+        viewModel.lookup("7290000066318")
+        assertTrue(viewModel.uiState.value.result is LookupResult.None)
+        gate.complete(sample)
+        assertTrue(viewModel.uiState.value.result is LookupResult.Found)
+    }
+
+    @Test
     fun refreshReplacesData() = runTest {
         val viewModel = CompareViewModel(FakeRepository(PriceData.EMPTY, refreshed = sample))
         assertEquals(0, viewModel.uiState.value.productCount)

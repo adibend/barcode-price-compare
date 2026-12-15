@@ -9,7 +9,7 @@ import java.util.zip.GZIPOutputStream
 
 const val SAMPLE = "#v1\t2026-12-15T05:00:00+00:00\tshufersal=Shufersal|rami_levy=Rami Levy|victory=Victory\n" +
     "7290000066318\tMilk 3% 1L\tTnuva\trami_levy=6.50~6.90~4;shufersal=7.10~7.40~6;victory=6.80~6.80~2\n" +
-    "12345678905\tImported cereal\t\tshufersal=21.90~21.90~1\n"
+    "12345678905\tImported cereal\t---\tshufersal=21.90~21.90~1\n"
 
 fun gzip(text: String): ByteArray = ByteArrayOutputStream().also { out ->
     GZIPOutputStream(out).use { it.write(text.toByteArray(Charsets.UTF_8)) }
@@ -43,6 +43,7 @@ class PriceIndexParserTest {
         assertEquals("Imported cereal", data.lookup("012345678905")!!.name)
         assertEquals("Imported cereal", data.lookup("0012345678905")!!.name)
         assertEquals(0.0, data.lookup("12345678905")!!.maxSaving, 0.001)
+        assertEquals("", data.lookup("12345678905")!!.manufacturer)
     }
 
     @Test

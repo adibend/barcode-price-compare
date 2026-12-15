@@ -48,7 +48,10 @@ object PriceIndexParser {
         return ProductPrices(
             barcode = barcode,
             name = parts.getOrElse(0) { "" },
-            manufacturer = parts.getOrElse(1) { "" },
+            // Some chains write "---" or "לא ידוע" (unknown) when there is no maker.
+            manufacturer = parts.getOrElse(1) { "" }
+                .takeUnless { it.all { c -> c == '-' || c.isWhitespace() } || it == "לא ידוע" }
+                .orEmpty(),
             prices = prices,
         )
     }

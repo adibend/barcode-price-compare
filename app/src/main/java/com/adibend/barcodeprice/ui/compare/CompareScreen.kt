@@ -54,10 +54,12 @@ import java.util.Locale
 @Composable
 fun CompareScreen(
     modifier: Modifier = Modifier,
+    initialBarcode: String? = null,
     viewModel: CompareViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    LaunchedEffect(initialBarcode) { initialBarcode?.let(viewModel::lookup) }
     CompareScreen(
         state = state,
         onScan = {
