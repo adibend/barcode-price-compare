@@ -1,0 +1,132 @@
+name: Build, test and publish APK
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    # Every day at 05:00 UTC (07:00 Israel time): refresh prices, rebuild the APK.
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+    inputs:
+      refresh_prices:
+        description: Download fresh supermarket prices
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  pipeline-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Test the price index builder
+        working-directory: data_pipeline
+        run: python -m unittest discover -s tests -v
+
+  price-data:
+    needs: pipeline-tests
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.refresh_prices)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: data_pipeline/requirements.txt
+      - name: Install scraper
+        run: |
+          pip install -r data_pipeline/requirements.txt
+          python -m playwright install --with-deps chromium
+      - name: Download prices and build index
+        working-directory: data_pipeline
+        run: python fetch_prices.py --out prices.tsv.gz --stores-per-chain 6
+      - uses: actions/upload-artifact@v7
+        with:
+          name: prices
+          path: data_pipeline/prices.tsv.gz
+          retention-days: 7
+
+  android:
+    needs: [ pipeline-tests, price-data ]
+    # Run even when price-data was skipped (normal pushes) or failed (a chain was down).
+    if: ${{ !cancelled() && needs.pipeline-tests.result == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Get fresh prices from this run
+        if: needs.price-data.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          name: prices
+          path: app/src/main/assets
+
+      - name: Otherwise reuse the last published prices
+        run: |
+          if [ ! -f app/src/main/assets/prices.tsv.gz ]; then
+            mkdir -p app/src/main/assets
+            gh release download latest --repo "$GITHUB_REPOSITORY" --pattern prices.tsv.gz \
+              --dir app/src/main/assets || echo "No published prices yet; the app will ask to refresh."
+          fi
+          ls -la app/src/main/assets || true
+
+      - uses: actions/setup-java@v6
+        with:
+          java-version: 17
+          distribution: zulu
+          cache: gradle
+
+      - name: Build APK
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Run unit tests
+        run: ./gradlew testDebug --stacktrace
+
+      - name: Lint
+        run: ./gradlew lintDebug
+
+      - name: Name the APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk price-check.apk
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: price-check-apk
+          path: price-check.apk
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: reports
+          path: app/build/reports
+
+      - name: Publish the "latest" release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          files="price-check.apk"
+          if [ -f app/src/main/assets/prices.tsv.gz ]; then
+            cp app/src/main/assets/prices.tsv.gz prices.tsv.gz
+            files="$files prices.tsv.gz"
+          fi
+          notes="Build ${GITHUB_RUN_NUMBER} from ${GITHUB_SHA::7}. Download price-check.apk on your phone and open it to install."
+          if gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload latest $files --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit latest --notes "$notes" --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create latest $files --title "Price Check (latest)" --notes "$notes" \
+              --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY"
+          fi
