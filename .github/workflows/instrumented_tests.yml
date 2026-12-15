@@ -50,6 +50,13 @@ jobs:
             sleep 8
             adb exec-out screencap -p > app-screenshot.png
             adb shell pidof com.adibend.barcodeprice
+            adb shell am force-stop com.adibend.barcodeprice
+            adb push .github/emulator/hebrew_settings.xml /data/local/tmp/settings.xml
+            adb shell run-as com.adibend.barcodeprice mkdir -p shared_prefs
+            adb shell run-as com.adibend.barcodeprice cp /data/local/tmp/settings.xml shared_prefs/settings.xml
+            adb shell am start -W -n com.adibend.barcodeprice/.ui.MainActivity --es barcode 7290004131074
+            sleep 8
+            adb exec-out screencap -p > app-screenshot-he.png
 
       - uses: actions/upload-artifact@v7
         if: always()
@@ -58,7 +65,8 @@ jobs:
           path: |
             app/build/reports/androidTests
             app-screenshot.png
+            app-screenshot-he.png
 
       - name: Attach the emulator screenshot to the latest release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        run: gh release upload latest app-screenshot.png --clobber --repo "$GITHUB_REPOSITORY" || true
+        run: gh release upload latest app-screenshot.png app-screenshot-he.png --clobber --repo "$GITHUB_REPOSITORY" || true

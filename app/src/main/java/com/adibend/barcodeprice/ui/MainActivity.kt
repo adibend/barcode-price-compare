@@ -16,7 +16,9 @@
 
 package com.adibend.barcodeprice.ui
 
+import android.content.Context
 import android.os.Bundle
+import com.adibend.barcodeprice.settings.LanguageSettings
 import com.adibend.barcodeprice.ui.theme.MyApplicationTheme
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -36,6 +38,10 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_BARCODE = "barcode"
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LanguageSettings.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(
@@ -50,7 +56,14 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    MainNavigation(initialBarcode = intent?.getStringExtra(EXTRA_BARCODE))
+                    MainNavigation(
+                        language = LanguageSettings.get(this),
+                        onLanguageChange = { language ->
+                            LanguageSettings.set(this, language)
+                            recreate()
+                        },
+                        initialBarcode = intent?.getStringExtra(EXTRA_BARCODE),
+                    )
                 }
             }
         }

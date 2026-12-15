@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">בדיקת מחיר</string>
+    <string name="title">השוואת מחירים בסופר</string>
+    <string name="loading">טוען מחירים…</string>
+    <string name="no_data">אין עדיין רשימת מחירים. לחצו על רענון כדי להוריד אותה.</string>
+    <string name="data_status">%1$d מוצרים מ-%2$d רשתות, עודכן %3$s</string>
+    <string name="refresh">רענון</string>
+    <string name="scan">סריקת ברקוד</string>
+    <string name="type_barcode">או הקלידו ברקוד</string>
+    <string name="search">חיפוש</string>
+    <string name="invalid_barcode">"%1$s" לא נראה כמו ברקוד של מוצר.</string>
+    <string name="not_found">לא נמצאו מחירים עבור %1$s. ייתכן שזה מותג פרטי, או שהרשתות שאנחנו בודקים לא מוכרות אותו.</string>
+    <string name="save_up_to">חיסכון של עד ₪%1$s בקנייה ב%2$s</string>
+    <string name="cheapest">הכי זול</string>
+    <plurals name="stores_checked">
+        <item quantity="one">נבדק סניף אחד</item>
+        <item quantity="two">נבדקו %d סניפים</item>
+        <item quantity="many">נבדקו %d סניפים</item>
+        <item quantity="other">נבדקו %d סניפים</item>
+    </plurals>
+    <string name="up_to">עד ₪%1$s</string>
+    <string name="msg_updated">המחירים עודכנו</string>
+    <string name="msg_updated_without_victory">המחירים עודכנו. לא הצלחנו להתחבר לויקטורי (האתר שלהם עונה רק מישראל).</string>
+    <string name="msg_only_victory">מחירי ויקטורי עודכנו. רשימת המחירים הראשית לא ירדה.</string>
+    <string name="msg_failed">לא הצלחנו להוריד מחירים חדשים (%1$s)</string>
+    <string name="msg_scan_error">בעיה בסורק: %1$s</string>
+    <string name="history">היסטוריה</string>
+    <string name="history_title">היסטוריית סריקות</string>
+    <string name="history_empty">מוצרים שתחפשו יופיעו כאן.</string>
+    <string name="history_clear">ניקוי הכול</string>
+    <string name="history_best">הכי זול: ₪%1$s ב%2$s</string>
+    <string name="delete">מחיקה</string>
+    <string name="back">חזרה</string>
+    <string name="language">שפה</string>
+    <string name="language_system">שפת הטלפון</string>
+    <string name="language_hebrew">עברית</string>
+    <string name="language_english">English</string>
+    <string name="cancel">ביטול</string>
+</resources>

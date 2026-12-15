@@ -1,8 +1,9 @@
 # Price Check: barcode price comparison for Israeli supermarkets
 
 Scan a product's barcode in the store and see what it costs at other big
-Israeli chains (Shufersal, Rami Levy, Victory, Yohananof, Osher Ad,
-Tiv Taam, Hazi Hinam, Carrefour).
+Israeli chains (Shufersal, Rami Levy, Yohananof, Osher Ad, Tiv Taam and
+Victory; Hazi Hinam and Carrefour when their sites answer). The app keeps a
+history of what you looked up and works in Hebrew or English.
 
 ## Where the prices come from
 
@@ -14,6 +15,10 @@ and `data_pipeline/price_index.py` turns them into one small file,
 `prices.tsv.gz`: for every barcode, the lowest and highest price seen at each
 chain. The file ships inside the APK and is published on the `latest`
 release, where the app's **Refresh** button fetches it (public repo only).
+
+Victory publishes on laibcatalog.co.il, which only answers from Israel, so
+GitHub's servers can't reach it. The app downloads Victory's latest PriceFull
+files on the phone itself when you tap **Refresh** (`data/victory`).
 
 ## Install on your phone
 

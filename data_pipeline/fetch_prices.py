@@ -19,10 +19,11 @@ from pathlib import Path
 from price_index import PriceIndex
 
 # Scraper name in il-supermarket-scraper -> display name shown in the app.
+# Victory is not here: its site (laibcatalog.co.il) only answers from Israel,
+# so the app downloads Victory's prices on the phone instead.
 CHAINS = {
     "SHUFERSAL": "שופרסל Shufersal",
     "RAMI_LEVY": "רמי לוי Rami Levy",
-    "VICTORY_NEW_SOURCE": "ויקטורי Victory",
     "YOHANANOF": "יוחננוף Yohananof",
     "OSHER_AD": "אושר עד Osher Ad",
     "TIV_TAAM": "טיב טעם Tiv Taam",

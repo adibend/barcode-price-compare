@@ -26,8 +26,8 @@ class CompareScreenTest {
             name = "Milk 3% 1L",
             manufacturer = "Tnuva",
             prices = listOf(
-                ChainPrice("rami_levy", "Rami Levy", 6.50, 6.90, 4),
-                ChainPrice("shufersal", "Shufersal", 7.10, 7.10, 6),
+                ChainPrice("rami_levy", "רמי לוי Rami Levy", 6.50, 6.90, 4),
+                ChainPrice("shufersal", "שופרסל Shufersal", 7.10, 7.10, 6),
             ),
         )
         composeTestRule.setContent {

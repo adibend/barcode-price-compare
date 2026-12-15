@@ -6,6 +6,8 @@ import com.adibend.barcodeprice.data.Barcodes
 import com.adibend.barcodeprice.data.PriceData
 import com.adibend.barcodeprice.data.PriceRepository
 import com.adibend.barcodeprice.data.ProductPrices
+import com.adibend.barcodeprice.data.history.HistoryRepository
+import com.adibend.barcodeprice.data.history.ScanHistoryEntry
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +23,15 @@ sealed interface LookupResult {
     data class Invalid(val input: String) : LookupResult
 }
 
+/** Messages shown in a snackbar; the screen turns them into text in the app language. */
+sealed interface UiMessage {
+    data object Updated : UiMessage
+    data object UpdatedWithoutVictory : UiMessage
+    data object OnlyVictoryUpdated : UiMessage
+    data class RefreshFailed(val reason: String) : UiMessage
+    data class ScanFailed(val reason: String) : UiMessage
+}
+
 data class CompareUiState(
     val loading: Boolean = true,
     val refreshing: Boolean = false,
@@ -28,12 +39,13 @@ data class CompareUiState(
     val productCount: Int = 0,
     val chainCount: Int = 0,
     val result: LookupResult = LookupResult.None,
-    val message: String? = null,
+    val message: UiMessage? = null,
 )
 
 @HiltViewModel
 class CompareViewModel @Inject constructor(
     private val repository: PriceRepository,
+    private val history: HistoryRepository,
 ) : ViewModel() {
 
     private var data: PriceData = PriceData.EMPTY
@@ -62,6 +74,23 @@ class CompareViewModel @Inject constructor(
             else -> data.lookup(input)?.let { LookupResult.Found(it) } ?: LookupResult.NotFound(input)
         }
         _uiState.update { it.copy(result = result, message = null) }
+        if (result is LookupResult.Found) remember(result.product)
+    }
+
+    private fun remember(product: ProductPrices) {
+        val cheapest = product.cheapest ?: return
+        viewModelScope.launch {
+            history.record(
+                ScanHistoryEntry(
+                    barcode = product.barcode,
+                    name = product.name,
+                    cheapestChain = cheapest.chainName,
+                    cheapestPrice = cheapest.lowest,
+                    chainCount = product.prices.size,
+                    scannedAt = System.currentTimeMillis(),
+                )
+            )
+        }
     }
 
     fun refresh() {
@@ -69,18 +98,22 @@ class CompareViewModel @Inject constructor(
         _uiState.update { it.copy(refreshing = true, message = null) }
         viewModelScope.launch {
             val message = runCatching { repository.refresh() }.fold(
-                onSuccess = { fresh ->
-                    use(fresh)
-                    "Prices updated"
+                onSuccess = { outcome ->
+                    use(outcome.data)
+                    when {
+                        !outcome.mainListUpdated -> UiMessage.OnlyVictoryUpdated
+                        !outcome.victoryUpdated -> UiMessage.UpdatedWithoutVictory
+                        else -> UiMessage.Updated
+                    }
                 },
-                onFailure = { "Couldn't download new prices (${it.message ?: "network error"})" },
+                onFailure = { UiMessage.RefreshFailed(it.message ?: "network error") },
             )
             _uiState.update { it.copy(refreshing = false, message = message) }
         }
     }
 
     fun onScanError(reason: String) {
-        _uiState.update { it.copy(message = "Scanner problem: $reason") }
+        _uiState.update { it.copy(message = UiMessage.ScanFailed(reason)) }
     }
 
     fun messageShown() {
