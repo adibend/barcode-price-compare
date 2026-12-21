@@ -12,8 +12,12 @@ alive() { adb shell pidof "$pkg" > /dev/null || { echo "::error::The app is not 
 find_text() {
   # Prints the centre of the first on-screen element whose text contains one of
   # the |-separated words in $1 (the app is in Hebrew or English, like the phone).
-  adb shell uiautomator dump /sdcard/ui.xml > /dev/null
-  adb pull /sdcard/ui.xml /tmp/ui.xml > /dev/null
+  # Remove the last dump first: when uiautomator fails ("null root node") it
+  # leaves the old file, whose coordinates belong to the previous screen.
+  adb shell rm -f /sdcard/ui.xml
+  rm -f /tmp/ui.xml
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
+  adb pull /sdcard/ui.xml /tmp/ui.xml > /dev/null 2>&1 || return 0
   python3 - "$1" <<'PY'
 import re, sys
 xml = open('/tmp/ui.xml', encoding='utf-8').read()
@@ -42,6 +46,15 @@ tap_text() {
   local at; at=$(wait_text "$1")
   if [ -n "$at" ]; then adb shell input tap $at; else echo "::error::Could not find '$1' on screen"; adb pull /sdcard/ui.xml "$out/ui-missing.xml" > /dev/null; exit 1; fi
 }
+open_screen() {
+  # Taps $1 and waits for $2. A tap can land while the WebView is still busy
+  # with the previous screen and be dropped, so tap once more before failing.
+  tap_text "$1"
+  for _ in 1 2 3 4 5; do [ -n "$(find_text "$2")" ] && return 0; sleep 3; done
+  echo "First tap on '$1' did not open $3; tapping again"
+  tap_text "$1"
+  require_text "$2" "$3"
+}
 require_text() {
   [ -n "$(wait_text "$1")" ] || { echo "::error::Expected '$1' on screen ($2)"; adb pull /sdcard/ui.xml "$out/ui-missing.xml" > /dev/null; exit 1; }
 }
@@ -63,12 +76,9 @@ alive "opening a product"
 require_text "במבה|מחיר בכל הרשתות|Price at every chain" "the product screen"
 
 # 3. Lists, deals and the account menu.
-tap_text "רשימות|Lists"; shot 04-lists 3
-require_text "עוד אין לך רשימה|No lists yet" "the empty lists screen"
-tap_text "מבצעים|Deals"; shot 05-deals 3
-require_text "מבצעים בדרך|Deals are coming" "the deals screen"
-tap_text "תפריט חשבון|Account menu"; shot 06-account 3
-require_text "1.0|גרסה|Version" "the account menu"
+open_screen "רשימות|Lists" "עוד אין לך רשימה|No lists yet" "the empty lists screen"; shot 04-lists 2
+open_screen "מבצעים|Deals" "מבצעים בדרך|Deals are coming" "the deals screen"; shot 05-deals 2
+open_screen "תפריט חשבון|Account menu" "גרסה|Version" "the account menu"; shot 06-account 2
 alive "visiting every tab"
 
 # 4. The scanner button opens Google's code scanner (or offers to install it).
