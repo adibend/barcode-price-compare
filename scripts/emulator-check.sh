@@ -27,12 +27,23 @@ for node in re.finditer(r'<node [^>]*>', xml):
         break
 PY
 }
+wait_text() {
+  # The WebView can take a while to expose its content after a cold start: look
+  # again every 3 seconds, for up to 45 seconds.
+  local at=""
+  for _ in $(seq 1 15); do
+    at=$(find_text "$1")
+    [ -n "$at" ] && break
+    sleep 3
+  done
+  echo "$at"
+}
 tap_text() {
-  local at; at=$(find_text "$1")
+  local at; at=$(wait_text "$1")
   if [ -n "$at" ]; then adb shell input tap $at; else echo "::error::Could not find '$1' on screen"; adb pull /sdcard/ui.xml "$out/ui-missing.xml" > /dev/null; exit 1; fi
 }
 require_text() {
-  [ -n "$(find_text "$1")" ] || { echo "::error::Expected '$1' on screen ($2)"; adb pull /sdcard/ui.xml "$out/ui-missing.xml" > /dev/null; exit 1; }
+  [ -n "$(wait_text "$1")" ] || { echo "::error::Expected '$1' on screen ($2)"; adb pull /sdcard/ui.xml "$out/ui-missing.xml" > /dev/null; exit 1; }
 }
 
 # 1. Cold start: home screen (with the first-run tour).
