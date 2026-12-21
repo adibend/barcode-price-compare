@@ -1,35 +1,48 @@
-"""Download PriceFull files for a few big Israeli chains and build the
+"""Download PriceFull files for the big Israeli chains and build the
 barcode price index the app reads.
 
-Runs in GitHub Actions (see .github/workflows/price-data.yml). Each chain is
-scraped on its own, so one chain being down or geo-blocked does not stop
-the others.
+Runs daily in GitHub Actions (.github/workflows/prices-daily.yml). Each chain
+is scraped on its own and retried, so one chain being slow or down does not
+stop the others. When a chain still fails, its prices from the previous run
+are kept (with their old date), so a bad day never empties the app.
 
-Usage: python fetch_prices.py --out prices.tsv.gz [--stores-per-chain 6]
+Usage:
+  python fetch_prices.py --out prices.tsv.gz --dates-out chain_dates.json \
+      [--previous old_prices.tsv.gz --previous-dates old_chain_dates.json]
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import json
 import os
+import shutil
 import sys
+import time
 from pathlib import Path
 
 from price_index import PriceIndex
 
 # Scraper name in il-supermarket-scraper -> display name shown in the app.
-# Victory is not here: its site (laibcatalog.co.il) only answers from Israel,
-# so the app downloads Victory's prices on the phone instead.
 CHAINS = {
     "SHUFERSAL": "שופרסל Shufersal",
     "RAMI_LEVY": "רמי לוי Rami Levy",
     "YOHANANOF": "יוחננוף Yohananof",
+    "VICTORY_NEW_SOURCE": "ויקטורי Victory",
     "OSHER_AD": "אושר עד Osher Ad",
     "TIV_TAAM": "טיב טעם Tiv Taam",
     "HAZI_HINAM": "חצי חינם Hazi Hinam",
     "YAYNO_BITAN_AND_CARREFOUR": "קרפור Carrefour",
 }
+
+
+# Short ids the app uses, where they differ from the scraper name.
+CHAIN_IDS = {"VICTORY_NEW_SOURCE": "victory", "YAYNO_BITAN_AND_CARREFOUR": "carrefour"}
+
+
+def chain_id_of(name: str) -> str:
+    return CHAIN_IDS.get(name, name.lower())
 
 
 def scrape_chain(scraper_name: str, folder: Path, stores: int) -> None:
@@ -61,48 +74,90 @@ def price_files(folder: Path):
             yield path
 
 
-def main() -> int:
+def collect_chain(index: PriceIndex, name: str, folder: Path, args, scrape=scrape_chain) -> tuple:
+    """Download (with retries) and index one chain. Returns (files, items)."""
+    attempts = 0 if args.skip_download else args.attempts
+    for attempt in range(1, attempts + 1):
+        if attempt > 1:
+            shutil.rmtree(folder, ignore_errors=True)
+            folder.mkdir(parents=True, exist_ok=True)
+            time.sleep(args.retry_wait * (attempt - 1))
+        try:
+            scrape(name, folder, args.stores_per_chain)
+        except Exception as error:  # pylint: disable=broad-except
+            print(f"[{name}] attempt {attempt} failed: {error}", file=sys.stderr)
+        if any(True for _ in price_files(folder)):
+            break
+        print(f"[{name}] attempt {attempt}: no files", file=sys.stderr)
+    files = list(price_files(folder))
+    items = 0
+    for path in files:
+        try:
+            items += index.add_store_file(chain_id_of(name), CHAINS.get(name, name), path.read_bytes())
+        except Exception as error:  # pylint: disable=broad-except
+            print(f"[{name}] could not parse {path.name}: {error}", file=sys.stderr)
+    return len(files), items
+
+
+def main(argv=None, scrape=scrape_chain) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", required=True)
+    parser.add_argument("--dates-out", default="chain_dates.json")
+    parser.add_argument("--previous", help="Last published prices.tsv.gz")
+    parser.add_argument("--previous-dates", help="Last published chain_dates.json")
     parser.add_argument("--work-dir", default="dumps")
     parser.add_argument("--stores-per-chain", type=int, default=6)
+    parser.add_argument("--attempts", type=int, default=3)
+    parser.add_argument("--retry-wait", type=int, default=60)
     parser.add_argument("--chains", default=",".join(CHAINS))
-    parser.add_argument(
-        "--skip-download",
-        action="store_true",
-        help="Only index files already in --work-dir",
-    )
-    args = parser.parse_args()
+    parser.add_argument("--skip-download", action="store_true",
+                        help="Only index files already in --work-dir")
+    args = parser.parse_args(argv)
+
+    today = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
+    previous = None
+    if args.previous and os.path.exists(args.previous):
+        try:
+            previous = PriceIndex.read_gzip(args.previous)
+        except Exception as error:  # pylint: disable=broad-except
+            print(f"Could not read previous index: {error}", file=sys.stderr)
+    previous_dates = {}
+    if args.previous_dates and os.path.exists(args.previous_dates):
+        with open(args.previous_dates, encoding="utf-8") as handle:
+            previous_dates = json.load(handle)
 
     index = PriceIndex()
     work = Path(args.work_dir)
+    dates = {}
     summary = []
+    failed = []
     for name in [c.strip() for c in args.chains.split(",") if c.strip()]:
+        chain_id = chain_id_of(name)
         folder = work / name
         folder.mkdir(parents=True, exist_ok=True)
-        if not args.skip_download:
-            try:
-                scrape_chain(name, folder, args.stores_per_chain)
-            except Exception as error:  # pylint: disable=broad-except
-                print(f"[{name}] download failed: {error}", file=sys.stderr)
-        files = list(price_files(folder))
-        items = 0
-        for path in files:
-            try:
-                items += index.add_store_file(
-                    name.lower(), CHAINS.get(name, name), path.read_bytes()
-                )
-            except Exception as error:  # pylint: disable=broad-except
-                print(f"[{name}] could not parse {path.name}: {error}", file=sys.stderr)
-        summary.append(f"{name}: {len(files)} files, {items} items")
+        files, items = collect_chain(index, name, folder, args, scrape)
+        if items:
+            dates[chain_id] = today
+            summary.append(f"{name}: {files} files, {items} items (fresh)")
+            continue
+        failed.append(name)
+        kept = index.copy_chain_from(previous, chain_id) if previous else 0
+        if kept:
+            dates[chain_id] = previous_dates.get(chain_id, "")
+            summary.append(f"{name}: FAILED today, kept {kept} products from {dates[chain_id] or 'last run'}")
+        else:
+            summary.append(f"{name}: FAILED, no earlier prices")
 
     print("\n".join(summary))
     print(f"Products in index: {len(index.products)}")
+    if failed:
+        print(f"::warning::Chains that failed today: {', '.join(failed)}")
     if not index.products:
         print("No prices collected; not writing an empty index.", file=sys.stderr)
         return 1
-    generated_at = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
-    index.write_gzip(args.out, generated_at)
+    index.write_gzip(args.out, today)
+    with open(args.dates_out, "w", encoding="utf-8") as handle:
+        json.dump(dates, handle, ensure_ascii=False, indent=1)
     print(f"Wrote {args.out} ({os.path.getsize(args.out)} bytes)")
     return 0
 

@@ -154,6 +154,60 @@ class PriceIndex:
                 f"{barcode}\t{product.name}\t{product.manufacturer}\t{prices}\n"
             )
 
+    @classmethod
+    def read(cls, text: io.TextIOBase) -> "PriceIndex":
+        """Load an index written by write(), so a later run can reuse it."""
+        index = cls()
+        header = text.readline().rstrip("\n").split("\t")
+        if not header or header[0] != "#v1":
+            raise ValueError("not a v1 price index")
+        if len(header) > 2 and header[2]:
+            for part in header[2].split("|"):
+                cid, _, name = part.partition("=")
+                index.chain_names[cid] = name
+        for line in text:
+            fields = line.rstrip("\n").split("\t")
+            if len(fields) < 4:
+                continue
+            barcode, name, manufacturer, prices = fields[:4]
+            product = Product(name, manufacturer)
+            for part in prices.split(";"):
+                cid, _, value = part.partition("=")
+                try:
+                    low, high, stores = value.split("~")
+                    product.chains[cid] = ChainPrice(float(low), float(high), int(stores))
+                except ValueError:
+                    continue
+            if product.chains:
+                index.products[barcode] = product
+        return index
+
+    @classmethod
+    def read_gzip(cls, path: str) -> "PriceIndex":
+        with gzip.open(path, "rt", encoding="utf-8") as text:
+            return cls.read(text)
+
+    def chain_item_count(self, chain_id: str) -> int:
+        return sum(1 for p in self.products.values() if chain_id in p.chains)
+
+    def copy_chain_from(self, other: "PriceIndex", chain_id: str) -> int:
+        """Bring one chain's prices over from an older index. Returns products copied."""
+        if chain_id not in other.chain_names:
+            return 0
+        self.chain_names[chain_id] = other.chain_names[chain_id]
+        copied = 0
+        for barcode, old in other.products.items():
+            price = old.chains.get(chain_id)
+            if price is None:
+                continue
+            product = self.products.get(barcode)
+            if product is None:
+                product = Product(old.name, old.manufacturer)
+                self.products[barcode] = product
+            product.chains[chain_id] = ChainPrice(price.low, price.high, price.stores)
+            copied += 1
+        return copied
+
     def write_gzip(self, path: str, generated_at: str) -> None:
         with gzip.open(path, "wt", encoding="utf-8", newline="\n") as out:
             self.write(out, generated_at)

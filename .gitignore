@@ -1,19 +1,8 @@
-*.iml
-.gradle
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-/.idea
 .DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
-local.properties
-
-# Price list is downloaded by CI, never committed
-/app/src/main/assets/prices.tsv.gz
+.idea
+*.iml
+__pycache__/
+data_pipeline/dumps/
+*.tsv.gz
+!web/tests/fixtures/**
+site/

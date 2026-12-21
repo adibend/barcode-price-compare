@@ -1,0 +1,119 @@
+/** Everything the user saves stays on the device (localStorage) in this version. */
+
+export interface ListItem {
+  barcode: string;
+  name: string;
+  qty: number;
+}
+
+export interface ShoppingList {
+  id: string;
+  name: string;
+  items: ListItem[];
+  updated: string;
+}
+
+export interface Recent {
+  barcode: string;
+  name: string;
+  cheapestChain: string;
+  cheapest: number;
+  spread: number;
+}
+
+export type Theme = 'system' | 'light' | 'dark';
+
+export interface Settings {
+  lang: 'he' | 'en' | null;
+  theme: Theme;
+  tourDone: boolean;
+}
+
+const KEY = 'sal-chacham:v1';
+
+interface Saved {
+  lists: ShoppingList[];
+  recent: Recent[];
+  settings: Settings;
+}
+
+function empty(): Saved {
+  return { lists: [], recent: [], settings: { lang: null, theme: 'system', tourDone: false } };
+}
+
+export class Store {
+  private data: Saved;
+
+  constructor(private readonly storage: Storage = localStorage) {
+    try {
+      const raw = storage.getItem(KEY);
+      this.data = raw ? { ...empty(), ...(JSON.parse(raw) as Saved) } : empty();
+    } catch {
+      this.data = empty();
+    }
+  }
+
+  private save(): void {
+    this.storage.setItem(KEY, JSON.stringify(this.data));
+  }
+
+  get settings(): Settings {
+    return this.data.settings;
+  }
+
+  updateSettings(change: Partial<Settings>): void {
+    this.data.settings = { ...this.data.settings, ...change };
+    this.save();
+  }
+
+  get recent(): Recent[] {
+    return this.data.recent;
+  }
+
+  addRecent(entry: Recent): void {
+    this.data.recent = [entry, ...this.data.recent.filter((r) => r.barcode !== entry.barcode)].slice(0, 20);
+    this.save();
+  }
+
+  get lists(): ShoppingList[] {
+    return this.data.lists;
+  }
+
+  list(id: string): ShoppingList | undefined {
+    return this.data.lists.find((l) => l.id === id);
+  }
+
+  createList(name: string): ShoppingList {
+    const list: ShoppingList = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, items: [], updated: new Date().toISOString() };
+    this.data.lists.push(list);
+    this.save();
+    return list;
+  }
+
+  deleteList(id: string): void {
+    this.data.lists = this.data.lists.filter((l) => l.id !== id);
+    this.save();
+  }
+
+  /** Add one unit of a product (or a new line) and return the list. */
+  addItem(listId: string, barcode: string, name: string): ShoppingList | undefined {
+    const list = this.list(listId);
+    if (!list) return undefined;
+    const line = list.items.find((i) => i.barcode === barcode);
+    if (line) line.qty += 1;
+    else list.items.push({ barcode, name, qty: 1 });
+    list.updated = new Date().toISOString();
+    this.save();
+    return list;
+  }
+
+  changeQty(listId: string, barcode: string, delta: number): void {
+    const list = this.list(listId);
+    const line = list?.items.find((i) => i.barcode === barcode);
+    if (!list || !line) return;
+    line.qty += delta;
+    if (line.qty <= 0) list.items = list.items.filter((i) => i !== line);
+    list.updated = new Date().toISOString();
+    this.save();
+  }
+}
