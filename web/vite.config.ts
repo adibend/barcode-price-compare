@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs';
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
 
-// The site is hosted on Cloudflare Pages (project "sal-chacham").
+// The site is a Cloudflare Worker serving static files (see wrangler.jsonc).
 // The Android app is a local copy of the same build, so it reads prices from the site.
-const SITE = (process.env.SITE_URL ?? 'https://sal-chacham.pages.dev/').replace(/\/?$/, '/');
+const SITE = (process.env.SITE_URL ?? 'http://localhost:4173/').replace(/\/?$/, '/');
 
 export default defineConfig(({ mode }) => ({
   base: mode === 'android' ? './' : (process.env.BASE_PATH ?? './'),

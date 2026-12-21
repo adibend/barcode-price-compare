@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Cloudflare Pages folder: the released website + today's prices.
+# Builds the folder the Cloudflare Worker serves: the released website + today's prices.
 #   scripts/assemble-site.sh <web-dist dir> <prices.tsv.gz> <chain_dates.json> <version> <build> <out dir>
 set -euo pipefail
 dist="$1"; prices="$2"; dates="$3"; version="$4"; build="$5"; out="$6"

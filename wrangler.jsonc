@@ -1,0 +1,13 @@
+// Cloudflare Worker that serves the website and the daily price data as static
+// files (Workers static assets). Deployed by the release and daily-prices workflows
+// into the folder `site/` that scripts/assemble-site.sh builds.
+{
+  "name": "sal-chacham",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "assets": {
+    "directory": "./site",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}
