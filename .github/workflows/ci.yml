@@ -1,0 +1,114 @@
+name: CI
+
+# Every push: data pipeline tests, web unit tests + lint + build, browser tests
+# (Playwright, Hebrew and English), the Android APK, and an Android emulator run.
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pipeline:
+    name: Data pipeline tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - working-directory: data_pipeline
+        run: python -m unittest discover -s tests -v
+
+  web:
+    name: Web (lint, unit, build, Playwright)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Unit tests
+        run: npm test
+      - name: Build (type check + bundle)
+        run: npm run fixture-data && npm run build
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+      - name: Install Playwright's Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Browser tests (every flow, Hebrew and English)
+        run: npx playwright test --trace off
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: web-screenshots
+          path: |
+            web/test-results/screens
+            web/playwright-report
+          retention-days: 14
+
+  android:
+    name: Android APK + emulator check
+    needs: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-java@v6
+        with:
+          java-version: 21
+          distribution: zulu
+          cache: gradle
+      - name: Build the web app for Android and copy it in
+        working-directory: web
+        run: npm ci && npm run build:android
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+      - name: Build APK
+        working-directory: web/android
+        run: ./gradlew assembleDebug --stacktrace
+      - name: Name the APK
+        run: cp web/android/app/build/outputs/apk/debug/app-debug.apk sal-chacham.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sal-chacham-apk
+          path: sal-chacham.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install and open the app on an emulator, screenshot each screen
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash scripts/emulator-check.sh sal-chacham.apk emulator-screens
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: emulator-screens
+          path: emulator-screens

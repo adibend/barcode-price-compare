@@ -1,57 +1,49 @@
-# Price Check: barcode price comparison for Israeli supermarkets
+# סל חכם (Smart Basket)
 
-Scan a product's barcode in the store and see what it costs at other big
-Israeli chains (Shufersal, Rami Levy, Yohananof, Osher Ad, Tiv Taam and
-Victory; Hazi Hinam and Carrefour when their sites answer). The app keeps a
-history of what you looked up and works in Hebrew or English.
+Scan a supermarket product's barcode and see what it costs at every big Israeli
+chain: Shufersal, Rami Levy, Yohananof, Victory, Osher Ad, Tiv Taam (Hazi Hinam
+and Carrefour when their sites answer). Build a shopping list and see which
+chain has the whole basket cheapest.
 
-## Where the prices come from
+- **Website:** https://adibend.github.io/barcode-price-compare/
+- **Android:** https://adibend.github.io/barcode-price-compare/download/
+  (or `sal-chacham.apk` from the latest release). It installs over the earlier
+  Price Check app.
 
-Israel's Food Law (price transparency, 2015) requires chains to publish their
-full price lists every day. A daily GitHub Actions job downloads those files
-for a sample of stores per chain with
-[il-supermarket-scraper](https://github.com/OpenIsraeliSupermarkets/israeli-supermarket-scarpers),
-and `data_pipeline/price_index.py` turns them into one small file,
-`prices.tsv.gz`: for every barcode, the lowest and highest price seen at each
-chain. The file ships inside the APK and is published on the `latest`
-release, where the app's **Refresh** button fetches it (public repo only).
+## How it works
 
-Victory publishes on laibcatalog.co.il, which only answers from Israel, so
-GitHub's servers can't reach it. The app downloads Victory's latest PriceFull
-files on the phone itself when you tap **Refresh** (`data/victory`).
+| Part | Where | What |
+|---|---|---|
+| Prices | `data_pipeline/` | Israel's price-transparency law makes chains publish full price files daily. A morning GitHub Actions job (`prices-daily.yml`) downloads them with [il-supermarket-scraper](https://github.com/OpenIsraeliSupermarkets/israeli-supermarket-scarpers), retries each chain, keeps yesterday's prices for a chain that fails, and opens an issue when a pilot chain goes stale. `export_web.py` turns the result into small JSON files. |
+| App | `web/` | One TypeScript code base (Vite). The website is the PWA on GitHub Pages; the Android app is the same build wrapped with Capacitor. The phone never downloads from the chains: it reads the published JSON. |
+| Scanning | `web/src/scanner.ts` | Android: Google's code scanner (no camera permission). Website: the camera with BarcodeDetector, or a WebAssembly reader on browsers without it (iPhone). |
 
-## Install on your phone
+Everything the user saves (lists, recent scans, settings) stays on the device in
+this version.
 
-1. On your phone, open this repo's **Releases → latest** and download
-   `price-check.apk`.
-2. Open the downloaded file. If Android asks, allow your browser to
-   "install unknown apps".
-3. Tap **Install**. New builds install over the old one.
-
-## Build and test
+## Develop and test
 
 ```
-./gradlew assembleDebug testDebug lintDebug       # APK + unit tests + lint
-./gradlew connectedDebugAndroidTest               # UI tests (emulator/phone)
-cd data_pipeline && python -m unittest discover -s tests
+cd web
+npm ci
+npm run fixture-data      # small test prices into public/data
+npm run dev               # http://localhost:5173
+npm run lint && npm test  # ESLint + unit tests (Vitest)
+npm run build && npx playwright test   # browser tests, Hebrew + English
+npm run build:android && (cd android && ./gradlew assembleDebug)   # APK
+
+cd ../data_pipeline && python -m unittest discover -s tests
 ```
 
-CI (`.github/workflows/build.yml`) runs all of this on every push, refreshes
-prices daily at 07:00 Israel time, and publishes the APK to the `latest`
-release.
+## CI and releases
 
-## Structure
-
-Started from Google's
-[architecture-templates](https://github.com/android/architecture-templates)
-(Kotlin, Jetpack Compose, Hilt, MVVM).
-
-- `app/.../data`: price file parser and repository (download + cache)
-- `app/.../ui/compare`: the scan and compare screen
-- `data_pipeline`: the daily price-list builder
-
-Barcode scanning uses Google's code scanner from Play services, so the app
-needs no camera permission.
-
-`app/debug.keystore` is a throwaway debug key with Android's standard
-passwords. It only exists so each CI build installs as an update.
+- `ci.yml` runs on every push and pull request: pipeline tests, lint, unit
+  tests, build, Playwright (every flow, both languages, screenshots), APK build
+  and an Android emulator run that opens every screen and saves screenshots.
+- `release.yml`: a commit on `main` that starts with `Release vX.Y.Z` (matching
+  `web/package.json` and a `## X.Y.Z` section in `CHANGELOG.md`) runs all tests,
+  then publishes the APK and the website together and checks that the site,
+  its data and its version file answer. No tags to push by hand.
+- `prices-daily.yml` refreshes the prices on the site every morning; the site's
+  code changes only with a release.
+- Secrets live only in GitHub Secrets, never in the code (the repo is public).

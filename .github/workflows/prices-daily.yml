@@ -1,0 +1,101 @@
+name: Daily prices
+
+# Every morning: download the chains' price files, keep yesterday's prices for
+# any chain that fails, publish them, and refresh the website's price data.
+# The website itself only changes with a release (release.yml).
+on:
+  schedule:
+    - cron: "0 4 * * *"   # 06:00 or 07:00 Israel time
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  prices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: data_pipeline/requirements.txt
+      - name: Install scraper
+        run: |
+          pip install -r data_pipeline/requirements.txt
+          python -m playwright install --with-deps chromium
+      - name: Get yesterday's prices
+        run: |
+          mkdir -p previous
+          gh release download prices --repo "$GITHUB_REPOSITORY" --dir previous \
+            --pattern prices.tsv.gz --pattern chain_dates.json \
+          || gh release download latest --repo "$GITHUB_REPOSITORY" --dir previous --pattern prices.tsv.gz \
+          || echo "No earlier prices"
+          ls -la previous
+      - name: Download today's prices
+        working-directory: data_pipeline
+        run: |
+          python fetch_prices.py --out ../prices.tsv.gz --dates-out ../chain_dates.json \
+            --previous ../previous/prices.tsv.gz --previous-dates ../previous/chain_dates.json \
+            --stores-per-chain 6 | tee ../fetch-summary.txt
+      - name: Publish the prices
+        run: |
+          if ! gh release view prices --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create prices --prerelease --title "Daily prices" \
+              --notes "Price data refreshed every morning. Not an app release." --repo "$GITHUB_REPOSITORY"
+          fi
+          gh release upload prices prices.tsv.gz chain_dates.json --clobber --repo "$GITHUB_REPOSITORY"
+      - name: Warn when a pilot chain has stale prices
+        run: |
+          python - <<'PY' > stale.txt
+          import json, datetime as dt
+          dates = json.load(open("chain_dates.json"))
+          now = dt.datetime.now(dt.timezone.utc)
+          for chain in ["shufersal", "rami_levy", "yohananof", "victory"]:
+              when = dates.get(chain)
+              if not when:
+                  print(f"- {chain}: no prices at all")
+              elif now - dt.datetime.fromisoformat(when) > dt.timedelta(hours=30):
+                  print(f"- {chain}: last fresh prices {when}")
+          PY
+          if [ -s stale.txt ]; then
+            body="$(printf 'The daily price job could not refresh these chains:\n\n%s\n\nRun: %s/%s/actions/runs/%s\n\n```\n%s\n```' "$(cat stale.txt)" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$(cat fetch-summary.txt)")"
+            number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title Price source problem" --json number --jq '.[0].number')
+            if [ -n "$number" ]; then gh issue comment "$number" --body "$body" --repo "$GITHUB_REPOSITORY"
+            else gh issue create --title "Price source problem" --body "$body" --repo "$GITHUB_REPOSITORY"; fi
+          fi
+      - name: Assemble the site with the current release and today's prices
+        id: site
+        run: |
+          tag=$(gh release list --repo "$GITHUB_REPOSITORY" --json tagName --jq '[.[] | select(.tagName | startswith("v"))][0].tagName')
+          if [ -z "$tag" ]; then echo "No app release yet; nothing to deploy."; exit 0; fi
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern web-dist.tgz --dir release
+          mkdir -p dist && tar -xzf release/web-dist.tgz -C dist
+          build=$(cat dist/BUILD 2>/dev/null || echo "?")
+          bash scripts/assemble-site.sh dist prices.tsv.gz chain_dates.json "${tag#v}" "$build" site
+          echo "deploy=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/configure-pages@v6
+        if: steps.site.outputs.deploy == 'true'
+        with:
+          enablement: true
+      - uses: actions/upload-pages-artifact@v5
+        if: steps.site.outputs.deploy == 'true'
+        with:
+          path: site
+      - id: deploy
+        if: steps.site.outputs.deploy == 'true'
+        uses: actions/deploy-pages@v5
+      - name: Check the site answers with today's data
+        if: steps.site.outputs.deploy == 'true'
+        run: bash scripts/check-site.sh "${{ steps.deploy.outputs.page_url }}"

@@ -1,0 +1,115 @@
+name: Release
+
+# A release happens only when a commit on main starts with "Release vX.Y.Z"
+# (no tags needed). It runs every test, then publishes the Android APK and the
+# website together, with the same version, and checks that both answer.
+on:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  version:
+    if: startsWith(github.event.head_commit.message, 'Release v')
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          version=$(printf '%s' "$MESSAGE" | head -1 | sed -nE 's/^Release v([0-9]+\.[0-9]+\.[0-9]+).*/\1/p')
+          [ -n "$version" ] || { echo "::error::Write the commit as 'Release v1.2.3'"; exit 1; }
+          package=$(node -p "require('./web/package.json').version")
+          [ "$version" = "$package" ] || { echo "::error::Commit says $version but web/package.json says $package"; exit 1; }
+          grep -q "^## $version" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## $version' section"; exit 1; }
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then
+            echo "::error::v$version was already released"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  tests:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: [ version, tests ]
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.version }}
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-java@v6
+        with:
+          java-version: 21
+          distribution: zulu
+          cache: gradle
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build the website
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+          echo "$BUILD_NUMBER" > dist/BUILD
+          tar -czf ../web-dist.tgz -C dist .
+      - name: Build the APK (same code, same version)
+        working-directory: web
+        run: |
+          npm run build:android
+          cd android && ./gradlew assembleDebug --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk ../../sal-chacham.apk
+      - name: Create the GitHub release
+        run: |
+          awk -v v="## $VERSION" '$0 ~ "^## " { p = index($0, v) == 1 } p' CHANGELOG.md > notes.md
+          {
+            echo
+            echo "**Android:** download \`sal-chacham.apk\` on the phone and open it. It installs over the earlier Price Check app."
+            echo "**Website:** https://adibend.github.io/barcode-price-compare/ (build $BUILD_NUMBER)"
+          } >> notes.md
+          gh release create "v$VERSION" sal-chacham.apk web-dist.tgz --title "סל חכם $VERSION" \
+            --notes-file notes.md --target "$GITHUB_SHA" --latest --repo "$GITHUB_REPOSITORY"
+          # Phones that saved the old download link get the new app too.
+          cp sal-chacham.apk price-check.apk
+          gh release upload latest price-check.apk --clobber --repo "$GITHUB_REPOSITORY" || true
+      - name: Assemble the site with the current prices
+        run: |
+          mkdir -p prices
+          gh release download prices --repo "$GITHUB_REPOSITORY" --dir prices --pattern prices.tsv.gz --pattern chain_dates.json \
+          || gh release download latest --repo "$GITHUB_REPOSITORY" --dir prices --pattern prices.tsv.gz
+          [ -f prices/chain_dates.json ] || echo '{}' > prices/chain_dates.json
+          mkdir -p dist && tar -xzf web-dist.tgz -C dist
+          bash scripts/assemble-site.sh dist prices/prices.tsv.gz prices/chain_dates.json "$VERSION" "$BUILD_NUMBER" site
+      - uses: actions/configure-pages@v6
+        with:
+          enablement: true
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v5
+      - name: Check the site, the data and the version file answer
+        run: bash scripts/check-site.sh "${{ steps.deploy.outputs.page_url }}" "$VERSION"
+      - name: Check the APK download link answers
+        run: curl -fsSIL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/sal-chacham.apk" | grep -iE '^HTTP/.* 200'

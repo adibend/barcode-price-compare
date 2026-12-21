@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">סל חכם</string>
+    <string name="title_activity_main">סל חכם</string>
+    <string name="package_name">com.adibend.barcodeprice</string>
+    <string name="custom_url_scheme">com.adibend.barcodeprice</string>
+</resources>
