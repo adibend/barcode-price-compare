@@ -49,3 +49,9 @@ cd ../data_pipeline && python -m unittest discover -s tests
 - Secrets live only in GitHub Secrets, never in the code (the repo is public):
   - `CLOUDFLARE_API_TOKEN`: a Cloudflare API token with **Account → Workers Scripts → Edit**.
   - `CLOUDFLARE_ACCOUNT_ID`: the account id (Cloudflare dashboard, right side of the account home).
+  - Optional, for accounts and the AI assistant (each feature stays off until its secret is set):
+    - `FIREBASE_WEB_CONFIG`: the web app config from Firebase (Project settings → Your apps → Web), as JSON.
+    - `FIREBASE_SERVICE_ACCOUNT`: a service account key (Project settings → Service accounts → Generate new private key), the whole JSON.
+    - `GEMINI_API_KEY`: from Google AI Studio.
+    - `RESEND_API_KEY`: from resend.com, used for the admin's sign-up emails.
+    - `ADMIN_EMAIL`: the admin's email. That account is approved automatically and sees the admin screen.

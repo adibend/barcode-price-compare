@@ -1,4 +1,5 @@
 /** Price data: small static JSON files made by data_pipeline/export_web.py. */
+import type { Stores } from './geo';
 
 export interface Chain {
   id: string;
@@ -74,6 +75,17 @@ export class PriceData {
       this.shards.set(key, shard);
     }
     return shard;
+  }
+
+  private storesFile?: Promise<Stores | null>;
+
+  /** Branch locations, or null when the site has none yet. */
+  stores(): Promise<Stores | null> {
+    this.storesFile ??= this.json<Stores>('stores.json').catch(() => {
+      this.storesFile = undefined;
+      return null;
+    });
+    return this.storesFile;
   }
 
   async product(code: string): Promise<Product | null> {

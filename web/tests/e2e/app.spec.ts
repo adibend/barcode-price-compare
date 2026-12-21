@@ -90,6 +90,36 @@ test('build a list and compare the basket across chains', async ({ page }) => {
   await expect(best).toContainText('₪27.30');
   await expect(best).toContainText(pick('כל 4 הפריטים נמצאו', 'All 4 items found'));
   await shot(page, '06-compare');
+
+  // Splitting saves only ₪0.20 (milk at Yohananof), less than a ₪10 stop.
+  const split = page.getByRole('region', { name: pick('לפצל ולחסוך?', 'Split and save?') });
+  await expect(split).toContainText(pick('לא משתלם לפצל', 'Not worth splitting'));
+  await split.getByRole('spinbutton').fill('0');
+  await split.getByRole('spinbutton').press('Enter');
+  await expect(page.getByRole('region', { name: pick('לפצל ולחסוך?', 'Split and save?') })).toContainText('₪0.20');
+  await shot(page, '06b-split');
+});
+
+test('split the basket by the nearest branches (GPS)', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({ latitude: 32.0853, longitude: 34.7818 }); // central Tel Aviv
+  await open(page, '#/lists');
+  await page.getByRole('button', { name: pick('בונים רשימה ראשונה', 'Build your first list') }).click();
+  const add = page.getByRole('searchbox', { name: pick('הוסיפו מוצר לפי שם', 'Add a product by name') });
+  for (const name of ['במבה', 'חלב תנובה']) {
+    await add.fill(name);
+    await page.locator('#results').getByRole('button').first().click();
+  }
+  await page.getByRole('link', { name: pick('השוו את הסל', 'Compare basket') }).click();
+  const split = page.getByRole('region', { name: pick('לפצל ולחסוך?', 'Split and save?') });
+  await split.getByRole('spinbutton').fill('0');
+  await split.getByRole('spinbutton').press('Enter');
+  await page.getByRole('button', { name: pick('לפי הסניפים הקרובים אליי (GPS)', 'Use branches near me (GPS)') }).click();
+  const after = page.getByRole('region', { name: pick('לפצל ולחסוך?', 'Split and save?') });
+  await expect(after).toContainText('רמי לוי יד אליהו');
+  await expect(after).toContainText(pick('ק״מ', 'km'));
+  await expect(after).not.toContainText('שופרסל נתניה');
+  await shot(page, '06c-split-gps');
 });
 
 test('add to list from a product page', async ({ page }) => {
