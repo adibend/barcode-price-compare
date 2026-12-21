@@ -1,5 +1,6 @@
 import './styles.css';
 import { App as CapApp } from '@capacitor/app';
+import { splitBasket, type SplitResult } from './split';
 import { compareBasket, normalizeBarcode, PriceData, rankChains, spread, type Chain, type Meta, type Product } from './data';
 import { israeliDate, lang, setLang, shekel, t, type Key, type Lang } from './i18n';
 import { icon } from './icons';
@@ -262,10 +263,32 @@ async function renderCompare(id: string): Promise<void> {
       <span class="sub">${foundText(best.found)}</span>
       ${dearest && dearest !== best && dearest.total > best.total ? `<span class="save">${t('save', { amount: shekel(dearest.total - best.total) })}</span>` : ''}
     </section>` : ''}
+    ${splitSection(splitBasket(list.items, products, meta!.chains, stopCost()))}
     ${others ? `<h2>${t('otherChains')}</h2><ul class="stack plain">${others}</ul>` : ''}
     <p class="muted small note">${icon('info', 16)}<span>${t('missingNote')} ${t('pricesFrom', { date: israeliDate(meta!.generated_at) })}</span></p>`,
     { title: t('compareTitle'), back: `#/list/${id}`, tab: 'lists' },
   );
+}
+
+function stopCost(): number {
+  return store.settings.stopCost ?? 10;
+}
+
+function splitSection(r: SplitResult<{ barcode: string; qty: number; name: string }>): string {
+  if (!r.split || !r.single) return '';
+  const cost = `<label class="card row stop-cost">${icon('car', 22)}<span class="grow">${t('stopCost')}</span>₪<input type="number" inputmode="numeric" min="0" max="200" step="1" value="${stopCost()}" data-setting="stopCost" aria-label="${t('stopCost')}"></label>`;
+  if (!r.worth) {
+    return `<section class="split" aria-label="${t('splitTitle')}"><h2>${t('splitTitle')}</h2><p class="muted">${t('splitNotWorth', { saving: shekel(Math.max(0, r.saving)), cost: shekel(stopCost()) })}</p>${cost}</section>`;
+  }
+  const stops = r.split.stops
+    .map((s, i) => `<li class="card row"><span class="rank gold">${i + 1}</span><span class="grow"><strong>${esc(chainName(s.chain))}</strong><span class="muted small">${s.items.map((it) => esc(it.name)).join(', ')}</span></span><strong class="price">${shekel(s.total)}</strong></li>`)
+    .join('');
+  const head = r.forced ? t('splitForced') : t('splitWorth', { net: shekel(r.net) });
+  return `<section class="split" aria-label="${t('splitTitle')}"><h2>${t('splitTitle')}</h2>
+    <div class="split-head"><span>${t('splitTwo')}</span><strong>${head}</strong></div>
+    <ul class="stack plain">${stops}</ul>
+    ${r.forced ? '' : `<p class="muted small">${t('splitMath', { single: shekel(r.single.total), split: shekel(r.split.total), cost: shekel(stopCost()) })}</p>`}
+    ${cost}</section>`;
 }
 
 function renderDeals(): void {
@@ -474,6 +497,10 @@ root.addEventListener('change', (event) => {
     store.updateSettings({ lang: select.value as Lang });
     setLang(select.value as Lang);
     document.title = t('appName');
+    render();
+  } else if (select.dataset.setting === 'stopCost') {
+    const value = Math.max(0, Math.min(200, Number(select.value) || 0));
+    store.updateSettings({ stopCost: value });
     render();
   } else if (select.dataset.setting === 'theme') {
     store.updateSettings({ theme: select.value as Theme });

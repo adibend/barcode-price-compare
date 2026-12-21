@@ -180,3 +180,10 @@ button, input, select { font: inherit; color: inherit; }
 
 :focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
+
+/* split basket */
+.split { display: flex; flex-direction: column; gap: 10px; }
+.split-head { display: flex; flex-direction: column; gap: 4px; background: var(--sage); color: #fff; border-radius: 16px; padding: 14px 16px; }
+.split-head strong { font-family: Fredoka, Rubik, sans-serif; font-size: 24px; }
+.rank.gold { background: var(--gold); color: var(--navy); }
+.stop-cost input { width: 4.5em; min-height: 44px; font: inherit; border: 1.5px solid var(--line, #d6d2c6); border-radius: 10px; padding: 0 8px; background: transparent; color: inherit; }

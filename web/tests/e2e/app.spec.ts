@@ -90,6 +90,14 @@ test('build a list and compare the basket across chains', async ({ page }) => {
   await expect(best).toContainText('₪27.30');
   await expect(best).toContainText(pick('כל 4 הפריטים נמצאו', 'All 4 items found'));
   await shot(page, '06-compare');
+
+  // Splitting saves only ₪0.20 (milk at Yohananof), less than a ₪10 stop.
+  const split = page.getByRole('region', { name: pick('לפצל ולחסוך?', 'Split and save?') });
+  await expect(split).toContainText(pick('לא משתלם לפצל', 'Not worth splitting'));
+  await split.getByRole('spinbutton').fill('0');
+  await split.getByRole('spinbutton').press('Enter');
+  await expect(page.getByRole('region', { name: pick('לפצל ולחסוך?', 'Split and save?') })).toContainText('₪0.20');
+  await shot(page, '06b-split');
 });
 
 test('add to list from a product page', async ({ page }) => {

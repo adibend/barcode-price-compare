@@ -27,6 +27,8 @@ export interface Settings {
   lang: 'he' | 'en' | null;
   theme: Theme;
   tourDone: boolean;
+  /** Cost of driving to one more supermarket, in shekels. */
+  stopCost?: number;
 }
 
 const KEY = 'sal-chacham:v1';
