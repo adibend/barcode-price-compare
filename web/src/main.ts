@@ -1,6 +1,26 @@
 import './styles.css';
 import { App as CapApp } from '@capacitor/app';
 import { splitBasket, type SplitResult } from './split';
+import {
+  accountsEnabled,
+  ApiError,
+  askAssistant,
+  authErrorKey,
+  currentUser,
+  fetchMe,
+  fetchUsers,
+  onUserChange,
+  resetPassword,
+  setUserStatus,
+  signIn,
+  signInWithGoogle,
+  signOut,
+  signUp,
+  startAuth,
+  type AdminUser,
+  type Me,
+  type Status,
+} from './account';
 import { currentPosition, formatKm, nearestBranches, type Nearest, type Point } from './geo';
 import { compareBasket, normalizeBarcode, PriceData, rankChains, spread, type Chain, type Meta, type Product } from './data';
 import { israeliDate, lang, setLang, shekel, t, type Key, type Lang } from './i18n';
@@ -121,6 +141,7 @@ function renderHome(): void {
       <label class="field">${icon('search', 22)}<input type="search" name="q" placeholder="${t('searchPlaceholder')}" aria-label="${t('searchLabel')}" autocomplete="off"></label>
     </form>
     <div id="results" class="stack"></div>
+    <a class="assistant-entry card row" href="#/assistant">${icon('spark', 24)}<span class="grow"><strong>${t('assistantTitle')}</strong><span class="muted small block">${t('assistantHint')}</span></span>${icon('chevron', 18)}</a>
     <section class="stack"><h2>${t('recent')}</h2>${recent || `<p class="muted">${t('recentEmpty')}</p>`}</section>`,
     { tab: 'scan' },
   );
@@ -327,7 +348,8 @@ function renderAccount(): void {
     : '';
   const feedback = `https://github.com/adibend/barcode-price-compare/issues/new?title=${encodeURIComponent('משוב: ')}&body=${encodeURIComponent(`\n\n---\n${APP_VERSION} (${BUILD}) · ${isNative() ? 'Android' : 'Web'}`)}`;
   page(
-    `<nav class="menu card" aria-label="${t('account')}">
+    `${accountsEnabled() ? `<nav class="menu card" aria-label="${t('yourAccount')}">${accountRows()}</nav>` : ''}
+    <nav class="menu card" aria-label="${t('account')}">
       <label class="menu-row">${icon('globe', 22)}<span class="grow">${t('language')}</span>
         <select data-setting="lang" aria-label="${t('language')}"><option value="he"${lang() === 'he' ? ' selected' : ''}>עברית</option><option value="en"${lang() === 'en' ? ' selected' : ''}>English</option></select></label>
       <label class="menu-row">${icon('moon', 22)}<span class="grow">${t('theme')}</span>
@@ -341,6 +363,252 @@ function renderAccount(): void {
     <p class="muted small center-text push">${t('version', { v: APP_VERSION, b: BUILD })}</p>`,
     { title: t('account'), back: '#/', tab: '' },
   );
+}
+
+// ---------- account, admin and AI assistant ----------
+
+let me: Me | null = null;
+let meLoading = false;
+let authBusy = false;
+let authError = '';
+
+interface ChatItem {
+  query: string;
+  qty: number;
+  product: Product | null;
+}
+interface ChatEntry {
+  who: 'me' | 'ai';
+  text: string;
+  items?: ChatItem[];
+}
+const chat: ChatEntry[] = [];
+let asking = false;
+
+async function refreshMe(): Promise<void> {
+  if (!currentUser()) {
+    me = null;
+    return;
+  }
+  meLoading = true;
+  try {
+    me = await fetchMe();
+  } catch {
+    me = null;
+  } finally {
+    meLoading = false;
+  }
+}
+
+function accountRows(): string {
+  if (!accountsEnabled()) return '';
+  const user = currentUser();
+  if (!user) return `<a class="menu-row" href="#/login">${icon('user', 22)}<span class="grow">${t('signInOrUp')}</span>${icon('chevron', 18)}</a>`;
+  const status = me ? t(me.status === 'approved' ? 'statusApproved' : me.status === 'blocked' ? 'statusBlocked' : 'statusPending') : '';
+  return `<div class="menu-row">${icon('user', 22)}<span class="grow"><strong>${esc(user.name || user.email)}</strong><span class="muted small block">${esc(user.email)}${status ? ` · ${status}` : ''}</span></span></div>
+    ${me?.admin ? `<a class="menu-row" href="#/admin">${icon('shield', 22)}<span class="grow">${t('adminTitle')}</span>${icon('chevron', 18)}</a>` : ''}
+    <button class="menu-row warn-text" data-action="sign-out">${icon('out', 22)}<span class="grow">${t('signOut')}</span></button>`;
+}
+
+function renderLogin(mode: string): void {
+  if (!accountsEnabled()) return go('#/account');
+  if (currentUser()) return go('#/assistant');
+  const signup = mode === 'signup';
+  page(
+    `<div class="auth">
+      <span class="auth-logo">${icon('cart', 44)}</span>
+      <h1>${t(signup ? 'signUpTitle' : 'signInTitle')}</h1>
+      <p class="muted center-text">${t('accountWhy')}</p>
+      ${isNative() ? '' : `<button class="btn outline google" data-action="google" ${authBusy ? 'disabled' : ''}>${GOOGLE_ICON}${t('withGoogle')}</button><p class="or muted small">${t('or')}</p>`}
+      <form class="stack" data-form="${signup ? 'signup' : 'signin'}">
+        ${signup ? `<label class="field"><span>${t('yourName')}</span><input name="name" autocomplete="name" required maxlength="60"></label>` : ''}
+        <label class="field"><span>${t('email')}</span><input name="email" type="email" autocomplete="email" required></label>
+        <label class="field"><span>${t('password')}</span><input name="password" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" minlength="6" required></label>
+        ${authError ? `<p class="error" role="alert">${t(authError as Key)}</p>` : ''}
+        <button class="btn" type="submit" ${authBusy ? 'disabled aria-busy="true"' : ''}>${t(signup ? 'signUp' : 'signIn')}</button>
+      </form>
+      <a class="link center-text" href="#/login/${signup ? '' : 'signup'}">${t(signup ? 'haveAccount' : 'noAccount')}</a>
+      ${signup ? '' : `<button class="link" data-action="reset-password">${t('forgotPassword')}</button>`}
+      <p class="muted small center-text">${icon('shield', 16)} ${t('approvalNote')}</p>
+    </div>`,
+    { title: t(signup ? 'signUp' : 'signIn'), back: '#/account', tab: '' },
+  );
+}
+
+const GOOGLE_ICON =
+  '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.3z"/><path fill="#34A853" d="M12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22z"/><path fill="#FBBC05" d="M6.4 14c-.2-.6-.3-1.3-.3-2s.1-1.4.3-2V7.4H3.1a10 10 0 0 0 0 9.2z"/><path fill="#EA4335" d="M12 6c1.5 0 2.8.5 3.8 1.5l2.9-2.9A10 10 0 0 0 3.1 7.4L6.4 10C7.2 7.7 9.4 6 12 6z"/></svg>';
+
+function gate(): string | null {
+  if (!accountsEnabled()) return `<div class="empty"><span class="empty-art">${icon('spark', 60)}</span><h2>${t('aiSoonTitle')}</h2><p class="muted">${t('aiSoonText')}</p></div>`;
+  if (!currentUser())
+    return `<div class="empty"><span class="empty-art">${icon('spark', 60)}</span><h2>${t('assistantTitle')}</h2><p class="muted">${t('aiSignInText')}</p><a class="btn wide" href="#/login">${t('signInOrUp')}</a></div>`;
+  if (!me) return meLoading ? `<p class="muted" aria-busy="true">${t('loading')}</p>` : errorBox();
+  if (me.status === 'pending')
+    return `<div class="empty"><span class="empty-art gold-bg">${icon('clock', 56)}</span><h1>${t('pendingTitle')}</h1><p class="muted">${t('pendingText')}</p><p class="muted small">${t('pendingMeanwhile')}</p><button class="btn wide" data-action="scan">${icon('barcode', 20)}${t('scanButton')}</button></div>`;
+  if (me.status === 'blocked') return `<div class="empty"><h2>${t('blockedTitle')}</h2><p class="muted">${t('blockedText')}</p></div>`;
+  if (!me.ai.enabled) return `<div class="empty"><span class="empty-art">${icon('spark', 60)}</span><h2>${t('aiSoonTitle')}</h2><p class="muted">${t('aiSoonText')}</p></div>`;
+  return null;
+}
+
+function itemRow(item: ChatItem): string {
+  if (!item.product) return `<li class="ai-item"><span>${esc(item.query)}${item.qty > 1 ? ` × ${item.qty}` : ''}</span><span class="muted small">${t('aiNotFound')}</span></li>`;
+  const [best] = rankChains(item.product, meta?.chains ?? []);
+  const price = best?.price ? `${shekel(best.price[0])} ${t('aiAt', { chain: chainName(best.chain) })}` : '';
+  return `<li class="ai-item"><a href="#/product/${item.product.barcode}">${esc(item.product.name)}${item.qty > 1 ? ` × ${item.qty}` : ''}</a><strong class="sage-text">${price}</strong></li>`;
+}
+
+function basketLine(items: ChatItem[]): string {
+  const found = items.filter((i) => i.product);
+  if (!found.length || !meta) return '';
+  const products = new Map(found.map((i) => [i.product!.barcode, i.product!]));
+  const basket = found.map((i) => ({ barcode: i.product!.barcode, qty: i.qty, name: i.product!.name }));
+  const [best] = compareBasket(basket, products, meta.chains);
+  if (!best) return '';
+  const split = splitBasket(basket, products, meta.chains, stopCost());
+  const splitText = split.split && split.worth && !split.forced ? t('aiSplitWorth', { net: shekel(split.net) }) : split.split ? t('aiSplitNot', { cost: shekel(stopCost()) }) : '';
+  return `<p>${t('aiBasket', { chain: esc(chainName(best.chain)), total: shekel(best.total) })} ${splitText}</p>`;
+}
+
+function bubble(entry: ChatEntry, index: number): string {
+  if (entry.who === 'me') return `<div class="bubble me">${esc(entry.text)}</div>`;
+  const items = entry.items ?? [];
+  return `<div class="bubble ai"><span class="ai-head">${icon('spark', 18)}${esc(entry.text)}</span>
+    ${items.length ? `<ul class="plain ai-items">${items.map(itemRow).join('')}</ul>${basketLine(items)}<p class="muted small">${t('aiPricesNote')}</p>
+    <button class="btn small-btn" data-action="ai-save" data-index="${index}">${icon('list', 18)}${t('aiSaveList')}</button>` : ''}</div>`;
+}
+
+function renderAssistant(): void {
+  const blocked = gate();
+  if (blocked) return page(blocked, { title: t('assistantTitle'), back: '#/', tab: 'scan' });
+  const left = Math.max(0, me!.ai.limit - me!.ai.used);
+  const intro = chat.length ? '' : `<div class="bubble ai"><span class="ai-head">${icon('spark', 18)}${t('aiHello')}</span></div>`;
+  const chips = [t('aiChip1'), t('aiChip2')].map((c) => `<button class="chip" data-action="ai-chip" data-text="${esc(c)}">${esc(c)}</button>`).join('');
+  page(
+    `<div class="chat">
+      <p class="quota">${t('aiLeft', { n: left, limit: me!.ai.limit })}</p>
+      ${intro}${chat.map(bubble).join('')}
+      ${asking ? `<div class="bubble ai muted" aria-busy="true">${t('aiThinking')}</div>` : ''}
+      ${chat.length ? '' : `<div class="chips">${chips}</div>`}
+    </div>
+    <form class="composer" data-form="ask"><input name="message" maxlength="500" autocomplete="off" placeholder="${t('aiPlaceholder')}" aria-label="${t('aiPlaceholder')}" ${asking || !left ? 'disabled' : ''}>
+      <button class="icon-btn gold boxed" type="submit" aria-label="${t('send')}" ${asking || !left ? 'disabled' : ''}>${icon('send', 22)}</button></form>`,
+    { title: t('assistantTitle'), back: '#/', tab: 'scan' },
+  );
+  document.querySelector<HTMLElement>('.chat')?.lastElementChild?.scrollIntoView({ block: 'end' });
+}
+
+async function ask(message: string): Promise<void> {
+  if (!message.trim() || asking) return;
+  chat.push({ who: 'me', text: message.trim() });
+  asking = true;
+  renderAssistant();
+  try {
+    const answer = await askAssistant(message.trim(), lang());
+    await ensureMeta();
+    const items = await Promise.all(
+      answer.items.map(async (i) => {
+        const [hit] = await data.search(i.query, 1).catch(() => []);
+        const product = hit ? await data.product(hit[0]).catch(() => null) : null;
+        return { query: i.query, qty: i.qty, product };
+      }),
+    );
+    chat.push({ who: 'ai', text: answer.reply, items });
+    if (me) me.ai.used = answer.used;
+  } catch (error) {
+    const code = error instanceof ApiError ? error.code : '';
+    chat.push({ who: 'ai', text: t(code === 'quota' ? 'aiQuota' : 'aiError') });
+    if (code === 'quota' && me) me.ai.used = me.ai.limit;
+  } finally {
+    asking = false;
+    if (location.hash.startsWith('#/assistant')) renderAssistant();
+  }
+}
+
+function saveChatList(index: number): void {
+  const items = (chat[index]?.items ?? []).filter((i) => i.product);
+  if (!items.length) return;
+  const list = store.createList(t('aiListName', { date: israeliDate(new Date().toISOString(), false) }));
+  for (const i of items) {
+    store.addItem(list.id, i.product!.barcode, i.product!.name);
+    if (i.qty > 1) store.changeQty(list.id, i.product!.barcode, i.qty - 1);
+  }
+  go(`#/list/${list.id}`);
+}
+
+let adminUsers: AdminUser[] | null = null;
+
+async function renderAdmin(): Promise<void> {
+  if (!me?.admin) return go('#/account');
+  page(`<p class="muted" aria-busy="true">${t('loading')}</p>`, { title: t('adminTitle'), back: '#/account', tab: '' });
+  try {
+    adminUsers = (await fetchUsers()).users;
+  } catch {
+    return page(errorBox(), { title: t('adminTitle'), back: '#/account', tab: '' });
+  }
+  drawAdmin();
+}
+
+function drawAdmin(): void {
+  const users = adminUsers ?? [];
+  const pending = users.filter((u) => u.status === 'pending');
+  const others = users.filter((u) => u.status !== 'pending');
+  const aiToday = users.reduce((s, u) => s + u.aiToday, 0);
+  const statusText = (s: string) => t(s === 'approved' ? 'statusApproved' : s === 'blocked' ? 'statusBlocked' : 'statusPending');
+  const who = (u: AdminUser) => `<strong>${esc(u.name || u.email)}</strong><span class="muted small block">${esc(u.email)} · ${israeliDate(u.created, false)}</span>`;
+  const pendingHtml = pending.length
+    ? pending
+        .map(
+          (u) => `<li class="card stack tight"><div>${who(u)}</div><div class="row-buttons">
+          <button class="btn sage-btn" data-action="user-status" data-uid="${esc(u.uid)}" data-status="approved">${icon('check', 18)}${t('approve')}</button>
+          <button class="btn outline danger" data-action="user-status" data-uid="${esc(u.uid)}" data-status="blocked">${t('block')}</button></div></li>`,
+        )
+        .join('')
+    : `<li class="muted">${t('noPending')}</li>`;
+  const othersHtml = others
+    .map(
+      (u) => `<li class="menu-row"><span class="grow">${who(u)}<span class="muted small block">${t('aiTodayCount', { n: u.aiToday })}</span></span>
+      <span class="small ${u.status === 'blocked' ? 'warn-text' : 'sage-text'}">${statusText(u.status)}</span>
+      ${u.email === me?.email ? '' : `<button class="link" data-action="user-status" data-uid="${esc(u.uid)}" data-status="${u.status === 'blocked' ? 'approved' : 'blocked'}">${t(u.status === 'blocked' ? 'unblock' : 'block')}</button>`}</li>`,
+    )
+    .join('');
+  page(
+    `<div class="stats"><div class="card"><strong>${pending.length}</strong><span>${t('pendingCount')}</span></div><div class="card"><strong>${others.filter((u) => u.status === 'approved').length}</strong><span>${t('activeCount')}</span></div><div class="card"><strong>${aiToday}</strong><span>${t('aiTodayTotal')}</span></div></div>
+    <h2>${t('waitingApproval')}</h2><ul class="plain stack">${pendingHtml}</ul>
+    <h2>${t('usersTitle')}</h2><ul class="plain menu card">${othersHtml}</ul>
+    <p class="muted small">${t('adminMailNote')}</p>`,
+    { title: t('adminTitle'), back: '#/account', tab: '' },
+  );
+}
+
+async function changeStatus(uid: string, status: Status): Promise<void> {
+  try {
+    await setUserStatus(uid, status);
+    const user = adminUsers?.find((u) => u.uid === uid);
+    if (user) user.status = status;
+    toast(t(status === 'approved' ? 'approvedToast' : 'blockedToast'));
+    drawAdmin();
+  } catch {
+    toast(t('aiError'));
+  }
+}
+
+async function submitAuth(form: HTMLFormElement): Promise<void> {
+  const f = new FormData(form);
+  const email = String(f.get('email') ?? '').trim();
+  const password = String(f.get('password') ?? '');
+  authBusy = true;
+  authError = '';
+  try {
+    if (form.dataset.form === 'signup') await signUp(email, password, String(f.get('name') ?? '').trim());
+    else await signIn(email, password);
+    await refreshMe();
+    authBusy = false;
+    go('#/assistant');
+  } catch (error) {
+    authBusy = false;
+    authError = authErrorKey(error);
+    render();
+  }
 }
 
 // ---------- tour ----------
@@ -492,6 +760,47 @@ root.addEventListener('click', (event) => {
       store.updateSettings({ tourDone: true });
       render();
       break;
+    case 'google':
+      authBusy = true;
+      authError = '';
+      signInWithGoogle()
+        .then(refreshMe)
+        .then(() => go('#/assistant'))
+        .catch((error: unknown) => {
+          authError = authErrorKey(error);
+        })
+        .finally(() => {
+          authBusy = false;
+          if (location.hash.startsWith('#/login')) render();
+        });
+      break;
+    case 'reset-password': {
+      const email = document.querySelector<HTMLInputElement>('input[name=email]')?.value.trim() ?? '';
+      if (!email) {
+        toast(t('enterEmailFirst'));
+        break;
+      }
+      resetPassword(email)
+        .then(() => toast(t('resetSent')))
+        .catch(() => toast(t('errGeneric')));
+      break;
+    }
+    case 'sign-out':
+      void signOut().then(() => {
+        me = null;
+        chat.length = 0;
+        render();
+      });
+      break;
+    case 'ai-chip':
+      void ask(el.dataset.text ?? '');
+      break;
+    case 'ai-save':
+      saveChatList(Number(el.dataset.index));
+      break;
+    case 'user-status':
+      void changeStatus(el.dataset.uid ?? '', el.dataset.status as Status);
+      break;
     case 'locate':
       locating = true;
       render();
@@ -515,6 +824,13 @@ root.addEventListener('click', (event) => {
 root.addEventListener('submit', (event) => {
   const form = event.target as HTMLFormElement;
   event.preventDefault();
+  if (form.dataset.form === 'signin' || form.dataset.form === 'signup') return void submitAuth(form);
+  if (form.dataset.form === 'ask') {
+    const input = form.elements.namedItem('message') as HTMLInputElement;
+    const text = input.value;
+    input.value = '';
+    return void ask(text);
+  }
   const value = String(new FormData(form).get(form.dataset.form === 'manual' ? 'code' : 'q') ?? '');
   if (form.dataset.form === 'manual') void handleCode(value);
   else void showResults(value, form.dataset.form === 'list-search');
@@ -572,6 +888,15 @@ function render(): void {
     case 'account':
       renderAccount();
       break;
+    case 'login':
+      renderLogin(arg);
+      break;
+    case 'assistant':
+      renderAssistant();
+      break;
+    case 'admin':
+      void renderAdmin();
+      break;
     default:
       renderHome();
   }
@@ -604,6 +929,13 @@ async function start(): Promise<void> {
   render();
   ensureMeta().then(() => location.hash.startsWith('#/product') || location.hash.startsWith('#/scan') || render(), () => undefined);
   void refreshUpdate();
+  if (accountsEnabled()) {
+    const accountRoute = () => /^#\/(account|assistant|admin|login)/.test(location.hash);
+    onUserChange(() => void refreshMe().then(() => accountRoute() && render()));
+    void startAuth()
+      .then(refreshMe)
+      .then(() => accountRoute() && render());
+  }
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void refreshUpdate());
   if (isNative()) {
     void CapApp.addListener('resume', () => void refreshUpdate());
