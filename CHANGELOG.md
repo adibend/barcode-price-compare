@@ -14,8 +14,8 @@ The website and the Android app always ship together with the same version.
 - Each price shows its date; a chain whose prices could not be refreshed today says so. "The price at the till is what counts."
 - Hebrew (right to left) and English, light and dark mode, a short guided tour on first use, feedback link, version and build in the account menu.
 - Update banner on every screen when a newer version is out; checked on every open and every return to the app.
-- One TypeScript code base (Vite) for the website (GitHub Pages) and the Android app (Capacitor).
+- One TypeScript code base (Vite) for the website (Cloudflare Pages) and the Android app (Capacitor).
 - Daily prices: each chain retried up to 3 times; when a chain still fails, yesterday's prices are kept and an issue is opened. Victory is tried every day (its site usually blocks servers outside Israel).
 - CI on every push: data pipeline tests, lint, unit tests, Playwright browser tests in Hebrew and English with screenshots, APK build, and an Android emulator run with screenshots of each screen.
 
-Not in this version yet: accounts and user approval, admin page, family sharing, deals and price-drop alerts, e-mail feedback (these need Firebase, Cloudflare and Resend accounts).
+Not in this version yet: accounts and user approval, admin page, family sharing, deals and price-drop alerts, e-mail feedback (these need Firebase and Resend).

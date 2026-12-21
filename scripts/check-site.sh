@@ -21,5 +21,6 @@ if meta["products"] < 1000:
 if sys.argv[1] and version["version"] != sys.argv[1]:
     sys.exit(f"::error::Site reports {version['version']}, expected {sys.argv[1]}")
 PY
-curl -fsSI "${url}download/" > /dev/null
+curl -fsSI "${url}download" | grep -qiE "^location: .*sal-chacham.apk" || { echo "::error::/download does not point at the APK"; exit 1; }
+curl -fsSI -H "Origin: https://localhost" "${url}data/meta.json" | grep -qi "access-control-allow-origin" || { echo "::error::Data is missing the CORS header the Android app needs"; exit 1; }
 echo "Site, data and version file all answer."

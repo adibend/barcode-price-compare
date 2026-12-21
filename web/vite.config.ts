@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs';
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
 
-// The site lives at https://adibend.github.io/barcode-price-compare/.
+// The site is hosted on Cloudflare Pages (project "sal-chacham").
 // The Android app is a local copy of the same build, so it reads prices from the site.
-const SITE = 'https://adibend.github.io/barcode-price-compare/';
+const SITE = (process.env.SITE_URL ?? 'https://sal-chacham.pages.dev/').replace(/\/?$/, '/');
 
 export default defineConfig(({ mode }) => ({
   base: mode === 'android' ? './' : (process.env.BASE_PATH ?? './'),

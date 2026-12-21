@@ -5,17 +5,17 @@ chain: Shufersal, Rami Levy, Yohananof, Victory, Osher Ad, Tiv Taam (Hazi Hinam
 and Carrefour when their sites answer). Build a shopping list and see which
 chain has the whole basket cheapest.
 
-- **Website:** https://adibend.github.io/barcode-price-compare/
-- **Android:** https://adibend.github.io/barcode-price-compare/download/
-  (or `sal-chacham.apk` from the latest release). It installs over the earlier
-  Price Check app.
+- **Website:** https://sal-chacham.pages.dev/ (Cloudflare Pages; the exact
+  address is printed by each release run)
+- **Android:** `<website>/download`, or `sal-chacham.apk` from the latest
+  release. It installs over the earlier Price Check app.
 
 ## How it works
 
 | Part | Where | What |
 |---|---|---|
 | Prices | `data_pipeline/` | Israel's price-transparency law makes chains publish full price files daily. A morning GitHub Actions job (`prices-daily.yml`) downloads them with [il-supermarket-scraper](https://github.com/OpenIsraeliSupermarkets/israeli-supermarket-scarpers), retries each chain, keeps yesterday's prices for a chain that fails, and opens an issue when a pilot chain goes stale. `export_web.py` turns the result into small JSON files. |
-| App | `web/` | One TypeScript code base (Vite). The website is the PWA on GitHub Pages; the Android app is the same build wrapped with Capacitor. The phone never downloads from the chains: it reads the published JSON. |
+| App | `web/` | One TypeScript code base (Vite). The website is the PWA on Cloudflare Pages; the Android app is the same build wrapped with Capacitor. The phone never downloads from the chains: it reads the published JSON. |
 | Scanning | `web/src/scanner.ts` | Android: Google's code scanner (no camera permission). Website: the camera with BarcodeDetector, or a WebAssembly reader on browsers without it (iPhone). |
 
 Everything the user saves (lists, recent scans, settings) stays on the device in
@@ -46,4 +46,6 @@ cd ../data_pipeline && python -m unittest discover -s tests
   its data and its version file answer. No tags to push by hand.
 - `prices-daily.yml` refreshes the prices on the site every morning; the site's
   code changes only with a release.
-- Secrets live only in GitHub Secrets, never in the code (the repo is public).
+- Secrets live only in GitHub Secrets, never in the code (the repo is public):
+  - `CLOUDFLARE_API_TOKEN`: a Cloudflare API token with **Account → Cloudflare Pages → Edit**.
+  - `CLOUDFLARE_ACCOUNT_ID`: the account id (Cloudflare dashboard, right side of the account home).

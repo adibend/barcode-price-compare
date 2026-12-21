@@ -11,8 +11,6 @@ on:
 permissions:
   contents: write
   issues: write
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -85,17 +83,15 @@ jobs:
           build=$(cat dist/BUILD 2>/dev/null || echo "?")
           bash scripts/assemble-site.sh dist prices.tsv.gz chain_dates.json "${tag#v}" "$build" site
           echo "deploy=true" >> "$GITHUB_OUTPUT"
-      - uses: actions/configure-pages@v6
+      - name: Deploy to Cloudflare Pages
+        id: deploy
         if: steps.site.outputs.deploy == 'true'
-        with:
-          enablement: true
-      - uses: actions/upload-pages-artifact@v5
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          echo "SITE_URL=$(bash scripts/cloudflare-site.sh)" >> "$GITHUB_ENV"
+          npx --yes wrangler@4 pages deploy site --project-name=sal-chacham --branch=main --commit-dirty=true
+      - name: Check the site answers
         if: steps.site.outputs.deploy == 'true'
-        with:
-          path: site
-      - id: deploy
-        if: steps.site.outputs.deploy == 'true'
-        uses: actions/deploy-pages@v5
-      - name: Check the site answers with today's data
-        if: steps.site.outputs.deploy == 'true'
-        run: bash scripts/check-site.sh "${{ steps.deploy.outputs.page_url }}"
+        run: bash scripts/check-site.sh "$SITE_URL"
