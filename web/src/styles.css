@@ -187,3 +187,4 @@ button, input, select { font: inherit; color: inherit; }
 .split-head strong { font-family: Fredoka, Rubik, sans-serif; font-size: 24px; }
 .rank.gold { background: var(--gold); color: var(--navy); }
 .stop-cost input { width: 4.5em; min-height: 44px; font: inherit; border: 1.5px solid var(--line, #d6d2c6); border-radius: 10px; padding: 0 8px; background: transparent; color: inherit; }
+.branch { display: flex; align-items: center; gap: 4px; }

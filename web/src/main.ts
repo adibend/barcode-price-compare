@@ -1,6 +1,7 @@
 import './styles.css';
 import { App as CapApp } from '@capacitor/app';
 import { splitBasket, type SplitResult } from './split';
+import { currentPosition, formatKm, nearestBranches, type Nearest, type Point } from './geo';
 import { compareBasket, normalizeBarcode, PriceData, rankChains, spread, type Chain, type Meta, type Product } from './data';
 import { israeliDate, lang, setLang, shekel, t, type Key, type Lang } from './i18n';
 import { icon } from './icons';
@@ -19,6 +20,9 @@ let toastTimer = 0;
 /** Where a scan or a search result should go: a product page, or into a list. */
 let scanTarget: { listId: string } | null = null;
 let tourStep = -1;
+/** Where the phone is, kept in memory only. */
+let here: Point | null = null;
+let locating = false;
 
 // ---------- helpers ----------
 
@@ -247,7 +251,10 @@ async function renderCompare(id: string): Promise<void> {
     page(errorBox(), { title: t('compareTitle'), back: `#/list/${id}`, tab: 'lists' });
     return;
   }
+  const stores = await data.stores();
+  const near = stores && here ? nearestBranches(stores, here) : null;
   const totals = compareBasket(list.items, products, meta!.chains);
+  const splitChains = near ? meta!.chains.filter((c) => (near.get(c.id)?.km ?? Infinity) <= MAX_KM) : meta!.chains;
   const units = list.items.reduce((s, i) => s + i.qty, 0);
   const foundText = (found: number) => (found === units ? t('allFound', { n: units }) : t('someFound', { found, n: units }));
   const [best, ...rest] = totals;
@@ -263,7 +270,7 @@ async function renderCompare(id: string): Promise<void> {
       <span class="sub">${foundText(best.found)}</span>
       ${dearest && dearest !== best && dearest.total > best.total ? `<span class="save">${t('save', { amount: shekel(dearest.total - best.total) })}</span>` : ''}
     </section>` : ''}
-    ${splitSection(splitBasket(list.items, products, meta!.chains, stopCost()))}
+    ${splitSection(splitBasket(list.items, products, splitChains, stopCost()), near, Boolean(stores))}
     ${others ? `<h2>${t('otherChains')}</h2><ul class="stack plain">${others}</ul>` : ''}
     <p class="muted small note">${icon('info', 16)}<span>${t('missingNote')} ${t('pricesFrom', { date: israeliDate(meta!.generated_at) })}</span></p>`,
     { title: t('compareTitle'), back: `#/list/${id}`, tab: 'lists' },
@@ -274,21 +281,36 @@ function stopCost(): number {
   return store.settings.stopCost ?? 10;
 }
 
-function splitSection(r: SplitResult<{ barcode: string; qty: number; name: string }>): string {
-  if (!r.split || !r.single) return '';
+const MAX_KM = 25;
+
+function locateRow(near: Map<string, Nearest> | null, hasStores: boolean): string {
+  if (!hasStores) return '';
+  if (near) return `<p class="muted small note">${icon('pin', 16)}<span>${t('nearYou', { km: MAX_KM })}</span></p>`;
+  return `<button class="btn outline" data-action="locate" ${locating ? 'disabled aria-busy="true"' : ''}>${icon('pin', 20)}${t(locating ? 'locating' : 'useLocation')}</button>`;
+}
+
+function branchText(chainId: string, near: Map<string, Nearest> | null): string {
+  const b = near?.get(chainId);
+  return b ? `<span class="muted small branch">${icon('pin', 14)}${esc(b.name || b.city)}, ${formatKm(b.km, lang())}</span>` : '';
+}
+
+function splitSection(r: SplitResult<{ barcode: string; qty: number; name: string }>, near: Map<string, Nearest> | null = null, hasStores = false): string {
+  if (!r.split || !r.single) {
+    return near ? `<section class="split" aria-label="${t('splitTitle')}"><h2>${t('splitTitle')}</h2><p class="muted">${t('splitNoNear', { km: MAX_KM })}</p></section>` : '';
+  }
   const cost = `<label class="card row stop-cost">${icon('car', 22)}<span class="grow">${t('stopCost')}</span>₪<input type="number" inputmode="numeric" min="0" max="200" step="1" value="${stopCost()}" data-setting="stopCost" aria-label="${t('stopCost')}"></label>`;
   if (!r.worth) {
-    return `<section class="split" aria-label="${t('splitTitle')}"><h2>${t('splitTitle')}</h2><p class="muted">${t('splitNotWorth', { saving: shekel(Math.max(0, r.saving)), cost: shekel(stopCost()) })}</p>${cost}</section>`;
+    return `<section class="split" aria-label="${t('splitTitle')}"><h2>${t('splitTitle')}</h2><p class="muted">${t('splitNotWorth', { saving: shekel(Math.max(0, r.saving)), cost: shekel(stopCost()) })}</p>${cost}${locateRow(near, hasStores)}</section>`;
   }
   const stops = r.split.stops
-    .map((s, i) => `<li class="card row"><span class="rank gold">${i + 1}</span><span class="grow"><strong>${esc(chainName(s.chain))}</strong><span class="muted small">${s.items.map((it) => esc(it.name)).join(', ')}</span></span><strong class="price">${shekel(s.total)}</strong></li>`)
+    .map((s, i) => `<li class="card row"><span class="rank gold">${i + 1}</span><span class="grow"><strong>${esc(chainName(s.chain))}</strong>${branchText(s.chain.id, near)}<span class="muted small">${s.items.map((it) => esc(it.name)).join(', ')}</span></span><strong class="price">${shekel(s.total)}</strong></li>`)
     .join('');
   const head = r.forced ? t('splitForced') : t('splitWorth', { net: shekel(r.net) });
   return `<section class="split" aria-label="${t('splitTitle')}"><h2>${t('splitTitle')}</h2>
     <div class="split-head"><span>${t('splitTwo')}</span><strong>${head}</strong></div>
     <ul class="stack plain">${stops}</ul>
     ${r.forced ? '' : `<p class="muted small">${t('splitMath', { single: shekel(r.single.total), split: shekel(r.split.total), cost: shekel(stopCost()) })}</p>`}
-    ${cost}</section>`;
+    ${cost}${locateRow(near, hasStores)}</section>`;
 }
 
 function renderDeals(): void {
@@ -469,6 +491,19 @@ root.addEventListener('click', (event) => {
       tourStep = -1;
       store.updateSettings({ tourDone: true });
       render();
+      break;
+    case 'locate':
+      locating = true;
+      render();
+      currentPosition()
+        .then((p) => {
+          here = p;
+        })
+        .catch(() => toast(t('locationDenied')))
+        .finally(() => {
+          locating = false;
+          render();
+        });
       break;
     case 'update':
       if (isNative()) window.open(APK_URL, '_system');

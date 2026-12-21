@@ -9,6 +9,9 @@ mkdir -p "$out"
 cp -r "$dist"/. "$out"/
 rm -rf "$out/data" "$out/version.json"
 python data_pipeline/export_web.py "$prices" "$dates" "$out/data" > /dev/null
+# Branch locations for splitting a basket, when the daily job has made them.
+stores="$(dirname "$prices")/stores.json"
+if [ -f "$stores" ]; then cp "$stores" "$out/data/stores.json"; fi
 printf '{"version":"%s","build":"%s"}\n' "$version" "$build" > "$out/version.json"
 
 # Short, clear address for the Android download: <site>/download

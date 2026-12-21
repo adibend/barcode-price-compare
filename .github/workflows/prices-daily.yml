@@ -37,7 +37,7 @@ jobs:
         run: |
           mkdir -p previous
           gh release download prices --repo "$GITHUB_REPOSITORY" --dir previous \
-            --pattern prices.tsv.gz --pattern chain_dates.json \
+            --pattern prices.tsv.gz --pattern chain_dates.json --pattern stores.json --pattern geo-cache.json \
           || gh release download latest --repo "$GITHUB_REPOSITORY" --dir previous --pattern prices.tsv.gz \
           || echo "No earlier prices"
           ls -la previous
@@ -47,13 +47,20 @@ jobs:
           python fetch_prices.py --out ../prices.tsv.gz --dates-out ../chain_dates.json \
             --previous ../previous/prices.tsv.gz --previous-dates ../previous/chain_dates.json \
             --stores-per-chain 6 | tee ../fetch-summary.txt
+      - name: Find branch locations (for splitting a basket)
+        continue-on-error: true
+        working-directory: data_pipeline
+        run: |
+          cp ../previous/geo-cache.json ../geo-cache.json 2>/dev/null || echo '{}' > ../geo-cache.json
+          python stores.py --out ../stores.json --cache ../geo-cache.json --previous ../previous/stores.json
       - name: Publish the prices
         run: |
           if ! gh release view prices --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release create prices --prerelease --title "Daily prices" \
               --notes "Price data refreshed every morning. Not an app release." --repo "$GITHUB_REPOSITORY"
           fi
-          gh release upload prices prices.tsv.gz chain_dates.json --clobber --repo "$GITHUB_REPOSITORY"
+          extra=$(ls stores.json geo-cache.json 2>/dev/null || true)
+          gh release upload prices prices.tsv.gz chain_dates.json $extra --clobber --repo "$GITHUB_REPOSITORY"
       - name: Warn when a pilot chain has stale prices
         run: |
           python - <<'PY' > stale.txt
