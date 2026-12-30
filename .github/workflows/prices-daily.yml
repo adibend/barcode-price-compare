@@ -5,7 +5,10 @@ name: Daily prices
 # The website itself only changes with a release (release.yml).
 on:
   schedule:
-    - cron: "0 4 * * *"   # 06:00 or 07:00 Israel time
+    # Twice a day: a failed or late run is made up for the same day. Not on the hour, when GitHub is
+    # busiest and scheduled runs start hours late.
+    - cron: "23 1 * * *"    # about 03:30 or 04:30 in Israel
+    - cron: "23 11 * * *"   # about 13:30 or 14:30 in Israel
   workflow_dispatch:
 
 permissions:
@@ -19,7 +22,7 @@ concurrency:
 jobs:
   prices:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 170
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -37,30 +40,45 @@ jobs:
         run: |
           mkdir -p previous
           gh release download prices --repo "$GITHUB_REPOSITORY" --dir previous \
-            --pattern prices.tsv.gz --pattern chain_dates.json \
+            --pattern prices.tsv.gz --pattern chain_dates.json --pattern stores.json --pattern geo-cache.json --pattern drops.json --pattern chain_stores.json \
           || gh release download latest --repo "$GITHUB_REPOSITORY" --dir previous --pattern prices.tsv.gz \
           || echo "No earlier prices"
           ls -la previous
       - name: Download today's prices
         working-directory: data_pipeline
         run: |
-          python fetch_prices.py --out ../prices.tsv.gz --dates-out ../chain_dates.json \
+          python fetch_prices.py --out ../prices.tsv.gz --dates-out ../chain_dates.json --stores-out ../chain_stores.json \
             --previous ../previous/prices.tsv.gz --previous-dates ../previous/chain_dates.json \
-            --stores-per-chain 6 | tee ../fetch-summary.txt
+            --stores-per-chain 6 --attempts 2 | tee ../fetch-summary.txt
+      - name: Find branch locations (for splitting a basket)
+        continue-on-error: true
+        working-directory: data_pipeline
+        run: |
+          cp ../previous/geo-cache.json ../geo-cache.json 2>/dev/null || echo '{}' > ../geo-cache.json
+          python stores.py --out ../stores.json --cache ../geo-cache.json --previous ../previous/stores.json
+      - name: Find price drops since the last run
+        continue-on-error: true
+        working-directory: data_pipeline
+        run: |
+          python drops.py --prices ../prices.tsv.gz --dates ../chain_dates.json --out ../drops.json \
+            --previous ../previous/prices.tsv.gz --previous-dates ../previous/chain_dates.json --previous-drops ../previous/drops.json \
+            --stores ../chain_stores.json --previous-stores ../previous/chain_stores.json
       - name: Publish the prices
         run: |
           if ! gh release view prices --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release create prices --prerelease --title "Daily prices" \
               --notes "Price data refreshed every morning. Not an app release." --repo "$GITHUB_REPOSITORY"
           fi
-          gh release upload prices prices.tsv.gz chain_dates.json --clobber --repo "$GITHUB_REPOSITORY"
+          extra=$(ls stores.json geo-cache.json drops.json chain_stores.json 2>/dev/null || true)
+          gh release upload prices prices.tsv.gz chain_dates.json $extra --clobber --repo "$GITHUB_REPOSITORY"
       - name: Warn when a pilot chain has stale prices
+        continue-on-error: true   # a warning must never stop the site update
         run: |
           python - <<'PY' > stale.txt
           import json, datetime as dt
           dates = json.load(open("chain_dates.json"))
           now = dt.datetime.now(dt.timezone.utc)
-          for chain in ["shufersal", "rami_levy", "yohananof", "victory"]:
+          for chain in ["shufersal", "rami_levy", "yohananof", "osher_ad", "tiv_taam"]:
               when = dates.get(chain)
               if not when:
                   print(f"- {chain}: no prices at all")
@@ -68,10 +86,13 @@ jobs:
                   print(f"- {chain}: last fresh prices {when}")
           PY
           if [ -s stale.txt ]; then
-            body="$(printf 'The daily price job could not refresh these chains:\n\n%s\n\nRun: %s/%s/actions/runs/%s\n\n```\n%s\n```' "$(cat stale.txt)" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$(cat fetch-summary.txt)")"
+            # Keep the issue short: the stale chains plus the last lines of the summary.
+            { echo "The daily price job could not refresh these chains:"; echo; cat stale.txt; echo
+              echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"; echo
+              echo '```'; grep -E '^[A-Z_]+: ' fetch-summary.txt | tail -20; echo '```'; } > issue.md
             number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title Price source problem" --json number --jq '.[0].number')
-            if [ -n "$number" ]; then gh issue comment "$number" --body "$body" --repo "$GITHUB_REPOSITORY"
-            else gh issue create --title "Price source problem" --body "$body" --repo "$GITHUB_REPOSITORY"; fi
+            if [ -n "$number" ]; then gh issue comment "$number" --body-file issue.md --repo "$GITHUB_REPOSITORY"
+            else gh issue create --title "Price source problem" --body-file issue.md --repo "$GITHUB_REPOSITORY"; fi
           fi
       - name: Assemble the site with the current release and today's prices
         id: site
@@ -81,6 +102,12 @@ jobs:
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern web-dist.tgz --dir release
           mkdir -p dist && tar -xzf release/web-dist.tgz -C dist
           build=$(cat dist/BUILD 2>/dev/null || echo "?")
+          # Publish the released server code and settings with the new prices: code on main that isn't
+          # released yet must not reach users through this job.
+          git fetch --depth 1 origin "refs/tags/$tag:refs/tags/$tag"
+          rm -rf web/worker
+          git checkout "$tag" -- wrangler.jsonc
+          git checkout "$tag" -- web/worker 2>/dev/null || echo "$tag has no server code"
           bash scripts/assemble-site.sh dist prices.tsv.gz chain_dates.json "${tag#v}" "$build" site
           echo "deploy=true" >> "$GITHUB_OUTPUT"
       - name: Deploy to Cloudflare (Worker with static files)
@@ -92,6 +119,8 @@ jobs:
         run: |
           echo "SITE_URL=$(bash scripts/cloudflare-site.sh)" >> "$GITHUB_ENV"
           npx --yes wrangler@4 deploy
-      - name: Check the site answers
+      - name: Check the site answers with today's prices
         if: steps.site.outputs.deploy == 'true'
+        env:
+          MAX_AGE_HOURS: "6"
         run: bash scripts/check-site.sh "$SITE_URL"

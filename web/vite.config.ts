@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import { readFileSync } from 'node:fs';
+import { firebaseConfig } from './scripts/firebase-config.mjs';
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
 
@@ -14,6 +15,10 @@ export default defineConfig(({ mode }) => ({
     __BUILD__: JSON.stringify(process.env.BUILD_NUMBER ?? 'dev'),
     __SITE__: JSON.stringify(SITE),
     __REMOTE_DATA__: JSON.stringify(mode === 'android'),
+    // Firebase web config (public by design; set from GitHub Secrets at build time).
+    __FIREBASE__: JSON.stringify(firebaseConfig(process.env.FIREBASE_WEB_CONFIG)),
+    // Browser tests only: a fake signed-in user instead of Firebase.
+    __FAKE_AUTH__: JSON.stringify(process.env.FAKE_AUTH === '1' && mode !== 'android'),
   },
   build: { outDir: 'dist', target: 'es2022' },
   test: { environment: 'jsdom', include: ['tests/unit/**/*.test.ts'] },

@@ -1,4 +1,5 @@
 /** Price data: small static JSON files made by data_pipeline/export_web.py. */
+import type { Stores } from './geo';
 
 export interface Chain {
   id: string;
@@ -6,6 +7,8 @@ export interface Chain {
   en: string;
   updated: string;
   products: number;
+  /** A smaller chain, shown when the person asks for more chains. */
+  more?: boolean;
 }
 
 export interface Meta {
@@ -13,6 +16,9 @@ export interface Meta {
   products: number;
   chains: Chain[];
 }
+
+/** A price that went down: [barcode, name, chain, old, new, day it was seen]. Made by data_pipeline/drops.py. */
+export type Drop = [string, string, string, number, number, string];
 
 /** [low, high, stores] */
 export type ChainPrice = [number, number, number];
@@ -76,6 +82,30 @@ export class PriceData {
     return shard;
   }
 
+  private storesFile?: Promise<Stores | null>;
+
+  /** Branch locations, or null when the site has none yet. */
+  stores(): Promise<Stores | null> {
+    this.storesFile ??= this.json<Stores>('stores.json').catch(() => {
+      this.storesFile = undefined;
+      return null;
+    });
+    return this.storesFile;
+  }
+
+  private dropsFile?: Promise<Drop[]>;
+
+  /** Price drops of the last week, biggest first; empty when the site has none yet. */
+  drops(): Promise<Drop[]> {
+    this.dropsFile ??= this.json<{ drops: Drop[] }>('drops.json')
+      .then((f) => f.drops)
+      .catch(() => {
+        this.dropsFile = undefined;
+        return [];
+      });
+    return this.dropsFile;
+  }
+
   async product(code: string): Promise<Product | null> {
     const barcode = normalizeBarcode(code);
     if (!barcode) return null;
@@ -104,6 +134,11 @@ export class PriceData {
   }
 }
 
+/** Hours since the prices were last refreshed. */
+export const ageHours = (meta: Meta, now = Date.now()): number => (now - Date.parse(meta.generated_at)) / 3_600_000;
+/** The daily job runs once a day; past this, the app says the prices are old. */
+export const STALE_HOURS = 48;
+
 export interface ChainRow {
   chain: Chain;
   price: ChainPrice | null;
@@ -121,8 +156,10 @@ export function rankChains(product: Product, chains: Chain[]): ChainRow[] {
 }
 
 /** Difference between the cheapest and dearest chain, in shekels and percent. */
-export function spread(product: Product): { amount: number; percent: number } | null {
-  const lows = Object.values(product.prices).map((p) => p[0]);
+export function spread(product: Product, chains?: Chain[]): { amount: number; percent: number } | null {
+  const lows = Object.entries(product.prices)
+    .filter(([id]) => !chains || chains.some((c) => c.id === id))
+    .map(([, p]) => p[0]);
   if (lows.length < 2) return null;
   const min = Math.min(...lows);
   const max = Math.max(...lows);

@@ -37,7 +37,7 @@ describe('PriceData with the fixture files', () => {
     const product = await data.product('7290000066325');
     expect(product?.name).toBe('במבה אסם 80 גרם');
     expect(product?.prices.rami_levy[0]).toBe(4);
-    expect(Object.keys(product!.prices)).toHaveLength(4);
+    expect(Object.keys(product!.prices)).toHaveLength(5);
   });
 
   it('returns null for an unknown barcode', async () => {

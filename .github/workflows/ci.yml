@@ -17,6 +17,44 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  setup:
+    name: Which GitHub secrets are set (yes/no only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+          FIREBASE_WEB_CONFIG: ${{ secrets.FIREBASE_WEB_CONFIG != '' }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY != '' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY != '' }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL != '' }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER != '' }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD != '' }}
+        run: |
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID FIREBASE_WEB_CONFIG FIREBASE_SERVICE_ACCOUNT GROQ_API_KEY GEMINI_API_KEY RESEND_API_KEY ADMIN_EMAIL GMAIL_USER GMAIL_APP_PASSWORD; do
+            [ "${!name}" = true ] && echo "yes  $name" || echo "NO   $name"
+          done | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Do they work? (one harmless question to each service)
+        working-directory: web
+        env:
+          FIREBASE_WEB_CONFIG: ${{ secrets.FIREBASE_WEB_CONFIG }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+        run: npm ci --no-audit --no-fund > /dev/null && npx tsx jobs/check-setup.ts
+
   pipeline:
     name: Data pipeline tests
     runs-on: ubuntu-latest
@@ -27,6 +65,24 @@ jobs:
           python-version: "3.12"
       - working-directory: data_pipeline
         run: python -m unittest discover -s tests -v
+
+  rules:
+    name: Firestore rules (Firebase emulator)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: firebase
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v6
+        with:
+          java-version: "25"
+          distribution: zulu
+      - run: npm ci --no-audit --no-fund
+      - run: npm run test:rules
 
   web:
     name: Web (lint, unit, build, Playwright)
@@ -50,9 +106,13 @@ jobs:
         run: npm run fixture-data && npm run build
         env:
           BUILD_NUMBER: ${{ github.run_number }}
-      - name: Install Playwright's Chromium
-        run: npx playwright install --with-deps chromium
-      - name: Browser tests (every flow, Hebrew and English)
+          FAKE_AUTH: "1"   # browser tests fake the sign-in and the API
+      - name: Server code bundles for Cloudflare (nothing is deployed)
+        working-directory: .
+        run: mkdir -p site && npx --yes wrangler@4 deploy --dry-run && npx --yes wrangler@4 deploy --dry-run -c wrangler.old-address.jsonc
+      - name: Install Playwright's browsers (Chrome, and Safari's engine for iPhone)
+        run: npx playwright install --with-deps chromium webkit
+      - name: Browser tests (every flow, Hebrew and English, and on an iPhone)
         run: npx playwright test --trace off
       - uses: actions/upload-artifact@v7
         if: always()
@@ -106,6 +166,8 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
+          ram-size: 4096M   # the default ran out: Android closed Play services, and the app with it
+          heap-size: 512M
           script: bash scripts/emulator-check.sh sal-chacham.apk emulator-screens
       - uses: actions/upload-artifact@v7
         if: always()

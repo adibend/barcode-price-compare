@@ -1,4 +1,5 @@
-/** Everything the user saves stays on the device (localStorage) in this version. */
+/** What the user saves on the device (localStorage). Lists also follow a signed-in account (sync.ts). */
+import { isDeleted, type Deleted, type SyncedList } from './sync';
 
 export interface ListItem {
   barcode: string;
@@ -27,6 +28,12 @@ export interface Settings {
   lang: 'he' | 'en' | null;
   theme: Theme;
   tourDone: boolean;
+  /** Smaller chains are shown too. */
+  moreChains?: boolean;
+  /** The "install the app" hint was dismissed. */
+  installSeen?: boolean;
+  /** Cost of driving to one more supermarket, in shekels. */
+  stopCost?: number;
 }
 
 const KEY = 'sal-chacham:v1';
@@ -35,10 +42,20 @@ interface Saved {
   lists: ShoppingList[];
   recent: Recent[];
   settings: Settings;
+  /** Lists deleted here, so another device doesn't bring them back. */
+  deleted: Deleted[];
+  /** Prices this person saw for products the chains' files don't have: barcode -> chain -> price. */
+  seen: Record<string, SeenPrice[]>;
+}
+
+export interface SeenPrice {
+  chain: string;
+  price: number;
+  time: string;
 }
 
 function empty(): Saved {
-  return { lists: [], recent: [], settings: { lang: null, theme: 'system', tourDone: false } };
+  return { lists: [], recent: [], settings: { lang: null, theme: 'system', tourDone: false }, deleted: [], seen: {} };
 }
 
 export class Store {
@@ -53,8 +70,40 @@ export class Store {
     }
   }
 
+  /** Called after a list changed on this device. */
+  onListsChange: () => void = () => undefined;
+
   private save(): void {
-    this.storage.setItem(KEY, JSON.stringify(this.data));
+    try {
+      this.storage.setItem(KEY, JSON.stringify(this.data));
+    } catch {
+      // Storage full or blocked (private browsing): the app goes on in memory.
+    }
+  }
+
+  private listsChanged(): void {
+    this.save();
+    this.onListsChange();
+  }
+
+  /** Lists and deletions together, as the account stores them. */
+  get synced(): SyncedList[] {
+    return [...this.data.lists, ...this.data.deleted];
+  }
+
+  replaceSynced(all: SyncedList[]): void {
+    this.data.lists = all.filter((l): l is ShoppingList => !isDeleted(l));
+    this.data.deleted = all.filter(isDeleted);
+    this.save();
+  }
+
+  seenPrices(barcode: string): SeenPrice[] {
+    return this.data.seen[barcode] ?? [];
+  }
+
+  addSeenPrice(barcode: string, chain: string, price: number): void {
+    this.data.seen[barcode] = [{ chain, price, time: new Date().toISOString() }, ...this.seenPrices(barcode).filter((p) => p.chain !== chain)];
+    this.save();
   }
 
   get settings(): Settings {
@@ -86,13 +135,14 @@ export class Store {
   createList(name: string): ShoppingList {
     const list: ShoppingList = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, items: [], updated: new Date().toISOString() };
     this.data.lists.push(list);
-    this.save();
+    this.listsChanged();
     return list;
   }
 
   deleteList(id: string): void {
     this.data.lists = this.data.lists.filter((l) => l.id !== id);
-    this.save();
+    this.data.deleted.push({ id, updated: new Date().toISOString(), deleted: true });
+    this.listsChanged();
   }
 
   /** Add one unit of a product (or a new line) and return the list. */
@@ -103,7 +153,7 @@ export class Store {
     if (line) line.qty += 1;
     else list.items.push({ barcode, name, qty: 1 });
     list.updated = new Date().toISOString();
-    this.save();
+    this.listsChanged();
     return list;
   }
 
@@ -114,6 +164,6 @@ export class Store {
     line.qty += delta;
     if (line.qty <= 0) list.items = list.items.filter((i) => i !== line);
     list.updated = new Date().toISOString();
-    this.save();
+    this.listsChanged();
   }
 }

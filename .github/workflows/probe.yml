@@ -1,0 +1,30 @@
+name: Site and source probe
+
+# Three times a day: is the live site up, are its prices fresh, does it have enough chains to compare,
+# and does Open Food Facts (names for unknown barcodes) still answer in the format the app reads?
+on:
+  schedule:
+    - cron: "17 5,13,19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Live site, price freshness and number of chains
+        env:
+          MAX_AGE_HOURS: "48"
+          MIN_CHAINS: "3"
+        run: bash scripts/check-site.sh https://smart-basket-barcode.adibend.workers.dev/
+      - name: Open Food Facts
+        if: always()
+        run: |
+          curl -fsS --retry 3 --max-time 20 -A "sal-chacham-probe/1.1 (github.com/adibend/barcode-price-compare)" \
+            "https://world.openfoodfacts.org/api/v2/product/3017620422003.json?fields=product_name,product_name_he,brands" \
+            | python3 -c 'import json,sys; p=json.load(sys.stdin)["product"]; assert p["product_name"], "no name"; print("Open Food Facts answers")' \
+            || echo "::warning::Open Food Facts did not answer: unknown barcodes show no name until it does"

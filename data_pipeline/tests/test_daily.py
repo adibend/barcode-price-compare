@@ -71,6 +71,21 @@ class DailyRunTest(unittest.TestCase):
             self.assertAlmostEqual(6.50, chains["rami_levy"].low)
             self.assertEqual(yesterday, json.load(open(dates2))["rami_levy"])
 
+    def test_a_chain_that_failed_for_too_long_leaves_the_app(self):
+        with tempfile.TemporaryDirectory() as day1, tempfile.TemporaryDirectory() as day2:
+            both = {"SHUFERSAL": ("7290000066318", "7.10"), "RAMI_LEVY": ("7290000066318", "6.50")}
+            _, out1, dates1 = self.run_main(day1, both)
+            dates = json.load(open(dates1))
+            dates["rami_levy"] = "2026-01-01T05:00:00+00:00"
+            json.dump(dates, open(dates1, "w"))
+            _, out2, _ = self.run_main(day2, {"SHUFERSAL": ("7290000066318", "7.20")}, out1, dates1)
+            self.assertEqual(["shufersal"], list(PriceIndex.read_gzip(out2).chain_names))
+
+    def test_branch_name_ignores_the_time(self):
+        for name in ("PriceFull7290875100001-001-066-20261230-155916.xml", "PriceFull7290875100001-001-066-20261229-010203.xml.gz",
+                     "PriceFull7290875100001-001-066-202612300054.xml"):
+            self.assertEqual("PriceFull7290875100001-001-066", fetch_prices.branch_of(name))
+
     def test_retries_a_chain_before_giving_up(self):
         calls = []
 
@@ -115,6 +130,15 @@ class ExportTest(unittest.TestCase):
             self.assertEqual(100, len(list((out / "p").iterdir())))
             names = json.loads((out / "names.json").read_text(encoding="utf-8"))
             self.assertEqual([["7290000066318", "חלב 3%"]], names)
+
+    def test_small_chains_are_marked_and_kept_out_of_the_name_search(self):
+        index = PriceIndex()
+        index.add_store_file("polizer", "פוליצר Politzer", FILE.format(code="7290000066318", name="רק שם", price="6").encode())
+        with tempfile.TemporaryDirectory() as tmp:
+            meta = export_web.export(index, "2026-12-21T05:00:00+00:00", {}, Path(tmp))
+            self.assertTrue(meta["chains"][0]["more"])
+            self.assertEqual([], json.loads((Path(tmp) / "names.json").read_text(encoding="utf-8")))
+            self.assertIn("7290000066318", (Path(tmp) / "p" / "18.json").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

@@ -39,6 +39,7 @@ jobs:
   tests:
     needs: version
     uses: ./.github/workflows/ci.yml
+    secrets: inherit
 
   publish:
     needs: [ version, tests ]
@@ -62,11 +63,25 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - name: Check that Firebase is this app's own project
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FIREBASE_WEB_CONFIG: ${{ secrets.FIREBASE_WEB_CONFIG }}
+        run: bash scripts/check-firebase-project.sh
       - name: Find the site address on Cloudflare
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: echo "SITE_URL=$(bash scripts/cloudflare-site.sh)" >> "$GITHUB_ENV"
+      - name: Firebase web config for sign-in (public by design, kept in GitHub Secrets)
+        env:
+          FIREBASE_WEB_CONFIG: ${{ secrets.FIREBASE_WEB_CONFIG }}
+        run: |
+          if [ -n "$FIREBASE_WEB_CONFIG" ]; then
+            { echo 'FIREBASE_WEB_CONFIG<<EOF_FB'; echo "$FIREBASE_WEB_CONFIG"; echo 'EOF_FB'; } >> "$GITHUB_ENV"
+          else
+            echo "No FIREBASE_WEB_CONFIG yet: this release has no accounts or AI assistant."
+          fi
       - name: Build the website
         working-directory: web
         run: |
@@ -96,7 +111,7 @@ jobs:
       - name: Assemble the site with the current prices
         run: |
           mkdir -p prices
-          gh release download prices --repo "$GITHUB_REPOSITORY" --dir prices --pattern prices.tsv.gz --pattern chain_dates.json \
+          gh release download prices --repo "$GITHUB_REPOSITORY" --dir prices --pattern prices.tsv.gz --pattern chain_dates.json --pattern stores.json --pattern drops.json \
           || gh release download latest --repo "$GITHUB_REPOSITORY" --dir prices --pattern prices.tsv.gz
           [ -f prices/chain_dates.json ] || echo '{}' > prices/chain_dates.json
           mkdir -p dist && tar -xzf web-dist.tgz -C dist
@@ -107,10 +122,29 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
         run: |
           npx --yes wrangler@4 deploy
+          bash scripts/worker-secrets.sh
+          npx --yes wrangler@4 deploy -c wrangler.old-address.jsonc
+      - name: Publish the database rules (when Firebase is set up)
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        working-directory: web
+        run: npx tsx jobs/publish-rules.ts
       - name: Check the site answers
         if: success()
         run: bash scripts/check-site.sh "$SITE_URL" "$VERSION"
+      - name: Check that the first address still serves prices and forwards people
+        run: |
+          old=$(bash scripts/cloudflare-site.sh sal-chacham)
+          for i in 1 2 3 4 5 6; do curl -fsS "${old}version.json" | grep -q "\"$VERSION\"" && break; sleep 15; done
+          curl -fsS "${old}version.json" | grep -q "\"$VERSION\""
+          curl -fsS "${old}data/meta.json" -o /dev/null
+          curl -fsSI "$old" | grep -qi "^location: $SITE_URL"
       - name: Check the APK download link answers
         run: curl -fsSIL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/sal-chacham.apk" | grep -iE '^HTTP/.* 200'

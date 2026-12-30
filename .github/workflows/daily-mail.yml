@@ -1,0 +1,47 @@
+name: Daily emails
+
+# After the morning's prices: the admin's activity report, price drops on people's lists, and "there is
+# a price now" for barcodes that had none. Emails for users are a rehearsal (they go to the admin,
+# marked) until the admin approves going live and the repository variable USER_MAIL_LIVE is set to 1.
+# This log is public, so it shows counts only.
+on:
+  workflow_run:
+    workflows: [ Daily prices ]
+    types: [ completed ]
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-mail
+  cancel-in-progress: false
+
+jobs:
+  mail:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      GMAIL_USER: ${{ secrets.GMAIL_USER }}
+      GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+      USER_MAIL_LIVE: ${{ vars.USER_MAIL_LIVE || '0' }}
+      SITE_URL: https://smart-basket-barcode.adibend.workers.dev/
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - working-directory: web
+        run: npm ci
+      - name: Get today's prices and price drops
+        run: |
+          mkdir -p prices
+          gh release download prices --repo "$GITHUB_REPOSITORY" --dir prices --pattern prices.tsv.gz --pattern drops.json
+      - name: Send
+        working-directory: web
+        run: npx tsx jobs/run-daily.ts
