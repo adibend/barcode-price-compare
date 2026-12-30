@@ -110,9 +110,9 @@ jobs:
       - name: Server code bundles for Cloudflare (nothing is deployed)
         working-directory: .
         run: mkdir -p site && npx --yes wrangler@4 deploy --dry-run && npx --yes wrangler@4 deploy --dry-run -c wrangler.old-address.jsonc
-      - name: Install Playwright's Chromium
-        run: npx playwright install --with-deps chromium
-      - name: Browser tests (every flow, Hebrew and English)
+      - name: Install Playwright's browsers (Chrome, and Safari's engine for iPhone)
+        run: npx playwright install --with-deps chromium webkit
+      - name: Browser tests (every flow, Hebrew and English, and on an iPhone)
         run: npx playwright test --trace off
       - uses: actions/upload-artifact@v7
         if: always()

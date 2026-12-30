@@ -2,7 +2,7 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 
 // These run against a build with FAKE_AUTH=1: sign-in is faked in the page and
 // the Worker API (/api/*) is answered here, so no Firebase or Gemini is needed.
-const pick = (hebrew: string, english: string) => (test.info().project.name === 'hebrew' ? hebrew : english);
+const pick = (hebrew: string, english: string) => (test.info().project.name.startsWith('hebrew') ? hebrew : english);
 
 async function shot(page: Page, name: string) {
   await page.screenshot({ path: `test-results/screens/${test.info().project.name}-${name}.png`, fullPage: true });

@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/**', (route) => route.fulfill({ json: { prices: [] } }));
 });
 
-const pick = (hebrew: string, english: string) => (test.info().project.name === 'hebrew' ? hebrew : english);
+const pick = (hebrew: string, english: string) => (test.info().project.name.startsWith('hebrew') ? hebrew : english);
 
 async function open(page: Page, hash = '') {
   await page.goto(`./${hash}`);

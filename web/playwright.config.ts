@@ -15,6 +15,8 @@ export default defineConfig({
   projects: [
     { name: 'hebrew', use: { locale: 'he-IL' } },
     { name: 'english', use: { locale: 'en-US' } },
+    // iPhone: Safari's engine. CI installs it; locally, add IPHONE=1.
+    ...(process.env.CI || process.env.IPHONE ? [{ name: 'hebrew-iphone', use: { ...devices['iPhone 15'], locale: 'he-IL', launchOptions: {} } }] : []),
   ],
   webServer: {
     command: 'npm run preview',
