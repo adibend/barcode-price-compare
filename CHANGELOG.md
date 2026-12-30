@@ -40,7 +40,7 @@ The website and the Android app always ship together with the same version.
 - Typing isn't interrupted when the screen refreshes. Enter opens the first match. A search with no match says what to try.
 - Android's back button goes up one screen, and leaves the app only from home.
 - Hebrew counts agree with the noun (שני מוצרים, שתי רשתות).
-- Android: the app no longer closes by itself when Google Play services restarts. Its fonts now ship inside the app.
+- Fonts ship inside the app, so it looks right offline and nothing is requested from Google when it opens.
 - iPhone: instructions for adding the app to the Home Screen.
 
 ## 1.0.0 (2026-12-21)

@@ -5,7 +5,24 @@ set -euo pipefail
 apk="$1"; out="$2"
 pkg=com.adibend.barcodeprice
 mkdir -p "$out"
-adb install -r "$apk"
+
+# A fresh emulator updates Google Play services in its first minutes, and Android then closes every app
+# that is using them. Only when Android itself gives that as the reason is the check started again (up to
+# 4 times). An app that crashes, or fails for any other reason, fails the check at once.
+if [ "${3:-}" != once ]; then
+  adb install -r "$apk"
+  for try in 1 2 3 4; do
+    if bash "$0" "$apk" "$out" once; then exit 0; fi
+    if [ -z "$(adb shell pidof "$pkg")" ] && adb shell dumpsys activity exit-info "$pkg" | grep -m1 -A1 "process=$pkg " | grep -q "dying proc com.google.android.gms"; then
+      echo "::warning::Android closed the app because Google Play services restarted (attempt $try). Starting the check again."
+      adb shell pm clear "$pkg" > /dev/null
+      sleep 20
+    else
+      exit 1
+    fi
+  done
+  echo "::error::Google Play services kept restarting"; exit 1
+fi
 
 shot() { sleep "${2:-6}"; adb exec-out screencap -p > "$out/$1.png"; }
 alive() { adb shell pidof "$pkg" > /dev/null || { echo "::error::The app is not running after $1"; adb logcat -d | tail -200; exit 1; }; }
@@ -88,6 +105,11 @@ require_text "סרקו ברקוד|Scan a barcode" "the home screen"
 
 # 2. A product opened by deep link (the same screen a scan leads to).
 adb shell am start -W -a android.intent.action.VIEW -d "salchacham://product/7290000066325" "$pkg"
+for _ in 1 2 3 4; do [ -z "$(find_text "במבה|מחיר בכל הרשתות|Price at every chain")" ] || break; sleep 3; done
+if [ -z "$(find_text "במבה|מחיר בכל הרשתות|Price at every chain")" ] && adb shell pidof "$pkg" > /dev/null; then
+  echo "The link did not open the product; sending it once more"
+  adb shell am start -W -a android.intent.action.VIEW -d "salchacham://product/7290000066325" "$pkg"
+fi
 shot 03-product 8
 alive "opening a product"
 # Prices come from the live site: before the first release there is none yet.

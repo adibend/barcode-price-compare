@@ -42,7 +42,7 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
-        <!-- No emoji font from Play services either: Android closes apps that depend on it when it restarts. -->
+        <!-- No emoji font download from Play services: the app doesn't need it. -->
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"

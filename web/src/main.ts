@@ -1,5 +1,4 @@
-// Fonts ship with the app. Google's font service runs inside Play services on Android, and Android
-// closes every app that is using it when Play services restarts.
+// Fonts ship with the app: no request to Google when it opens, and the right look offline.
 import '@fontsource-variable/rubik';
 import '@fontsource-variable/fredoka';
 import './styles.css';
