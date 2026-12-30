@@ -7,22 +7,35 @@ import {
   askAssistant,
   authErrorKey,
   currentUser,
+  fetchLists,
+  fetchLogs,
   fetchMe,
+  fetchReported,
   fetchUsers,
+  logActivity,
   onUserChange,
+  reportPrice,
+  saveLists,
+  sendFeedback,
+  setAlerts,
   resetPassword,
-  setUserStatus,
   signIn,
   signInWithGoogle,
   signOut,
   signUp,
   startAuth,
+  updateUser,
   type AdminUser,
+  type LogKind,
+  type LogLine,
   type Me,
   type Status,
 } from './account';
 import { currentPosition, formatKm, nearestBranches, type Nearest, type Point } from './geo';
-import { compareBasket, normalizeBarcode, PriceData, rankChains, spread, type Chain, type Meta, type Product } from './data';
+import { heAgree, ltr } from './he-count';
+import { mergeLists, parseLists } from './sync';
+import { openFoodFacts, similar } from './unknown';
+import { ageHours, compareBasket, normalizeBarcode, PriceData, rankChains, spread, STALE_HOURS, type Chain, type Drop, type Meta, type Product } from './data';
 import { israeliDate, lang, setLang, shekel, t, type Key, type Lang } from './i18n';
 import { icon } from './icons';
 import { isNative, scanNative, scanWithCamera } from './scanner';
@@ -110,7 +123,63 @@ function tabs(active: 'scan' | 'lists' | 'deals' | ''): string {
 }
 
 function page(body: string, opts: { title?: string; back?: string; tab?: 'scan' | 'lists' | 'deals' | '' } = {}): void {
+  const restore = keepTyping();
   root.innerHTML = `<div class="screen">${header(opts.title, opts.back)}<main class="content">${body}</main>${tabs(opts.tab ?? '')}</div>${tourHtml()}`;
+  restore();
+}
+
+let drawnRoute = '';
+/**
+ * A redraw of the same screen (sync, update check, sign-in state) must not steal the text box: what
+ * was typed, the cursor and the open results stay. Moving to another screen starts clean.
+ */
+function keepTyping(): () => void {
+  const same = drawnRoute === location.hash;
+  drawnRoute = location.hash;
+  if (!same) return () => undefined;
+  const key = (el: Element) => `${(el as HTMLInputElement).form?.dataset.form ?? ''}/${(el as HTMLInputElement).name}`;
+  const fields = 'form[data-form] input[name], form[data-form] textarea[name], form[data-form] select[name]';
+  const typed = new Map([...root.querySelectorAll<HTMLInputElement>(fields)].map((el) => [key(el), el.value]));
+  const active = document.activeElement as HTMLInputElement | null;
+  const focus = active && root.contains(active) && active.form && active.name ? { key: key(active), start: caret(active), end: active.selectionEnd } : null;
+  const results = document.getElementById('results')?.innerHTML ?? '';
+  return () => {
+    for (const el of root.querySelectorAll<HTMLInputElement>(fields)) {
+      const value = typed.get(key(el));
+      if (value !== undefined) el.value = value;
+      if (focus?.key === key(el)) {
+        el.focus({ preventScroll: true });
+        if (focus.start !== null) el.setSelectionRange(focus.start, focus.end);
+      }
+    }
+    const box = document.getElementById('results');
+    if (box && results) box.innerHTML = results;
+  };
+}
+
+/** Where the cursor is, or null for fields that have none (email, number). */
+function caret(el: HTMLInputElement): number | null {
+  try {
+    return el.selectionStart;
+  } catch {
+    return null;
+  }
+}
+
+/** "Prices haven't been refreshed since …" when the daily job has missed its runs. */
+function staleNote(): string {
+  if (!meta || ageHours(meta) <= STALE_HOURS) return '';
+  return `<p class="stale" role="note">${icon('clock', 20)}<span>${t('stale', { date: israeliDate(meta.generated_at, false) })}</span></p>`;
+}
+
+/** iPhone: how to install. Android browser: where the app is. Hidden once installed or dismissed. */
+function installNote(): string {
+  if (isNative() || store.settings.installSeen || window.matchMedia('(display-mode: standalone)').matches) return '';
+  const ua = navigator.userAgent;
+  const close = `<button class="link" data-action="install-seen">${t('gotIt')}</button>`;
+  if (/iPhone|iPad/.test(ua)) return `<p class="card row install">${icon('info', 20)}<span class="grow">${t('installIos')}</span>${close}</p>`;
+  if (/Android/.test(ua)) return `<p class="card row install">${icon('info', 20)}<a class="grow" href="${APK_URL}">${t('installAndroid')}</a>${close}</p>`;
+  return '';
 }
 
 function errorBox(): string {
@@ -141,6 +210,7 @@ function renderHome(): void {
       <label class="field">${icon('search', 22)}<input type="search" name="q" placeholder="${t('searchPlaceholder')}" aria-label="${t('searchLabel')}" autocomplete="off"></label>
     </form>
     <div id="results" class="stack"></div>
+    ${staleNote()}${installNote()}
     <a class="assistant-entry card row" href="#/assistant">${icon('spark', 24)}<span class="grow"><strong>${t('assistantTitle')}</strong><span class="muted small block">${t('assistantHint')}</span></span>${icon('chevron', 18)}</a>
     <section class="stack"><h2>${t('recent')}</h2>${recent || `<p class="muted">${t('recentEmpty')}</p>`}</section>`,
     { tab: 'scan' },
@@ -171,18 +241,20 @@ async function renderScan(): Promise<void> {
 
 async function renderProduct(code: string): Promise<void> {
   page(`<p class="muted" aria-busy="true">${t('loading')}</p>`, { title: t('productTitle'), back: '#/', tab: 'scan' });
+  const began = Date.now();
+  const wanted = location.hash;
   let product: Product | null;
   try {
     [product] = await Promise.all([data.product(code), ensureMeta()]);
-  } catch {
+  } catch (error) {
+    logOnce('error', `product ${code}: ${String(error).slice(0, 120)}`);
     page(errorBox(), { title: t('productTitle'), back: '#/', tab: 'scan' });
     return;
   }
+  if (location.hash !== wanted) return; // the user already moved on
   if (!product || !meta) {
-    page(
-      `<div class="empty">${icon('search', 56)}<h2>${t('notFoundTitle')}</h2><p class="muted">${t('notFoundText', { code: esc(code) })}</p><button class="btn" data-action="scan">${icon('barcode', 20)}${t('scanAnother')}</button></div>`,
-      { title: t('productTitle'), back: '#/', tab: 'scan' },
-    );
+    logOnce('scan', `${code}: not found`);
+    void renderUnknown(code);
     return;
   }
   const rows = rankChains(product, meta.chains);
@@ -191,6 +263,7 @@ async function renderProduct(code: string): Promise<void> {
   if (best?.price) {
     store.addRecent({ barcode: product.barcode, name: product.name, cheapestChain: best.chain.id, cheapest: best.price[0], spread: gap?.amount ?? 0 });
   }
+  logOnce('scan', best?.price ? `${product.barcode} ${product.name.slice(0, 60)}: cheapest ₪${best.price[0].toFixed(2)} at ${best.chain.en} (${((Date.now() - began) / 1000).toFixed(1)}s)` : `${product.barcode}: no price`);
   const today = israeliDate(meta.generated_at, false);
   const list = rows
     .map(({ chain, price }, i) => {
@@ -205,12 +278,72 @@ async function renderProduct(code: string): Promise<void> {
     .join('');
   page(
     `<section class="card product"><span class="product-icon">${icon('cart', 32)}</span><span class="grow"><h2 class="product-name">${esc(product.name)}</h2><span class="muted small">${esc([product.manufacturer, t('barcode', { code: product.barcode })].filter(Boolean).join(' · '))}</span></span></section>
-    ${gap ? `<div class="spread"><span>${t('spread')}</span><strong>${shekel(gap.amount)} (${gap.percent}%)</strong></div>` : ''}
+    ${gap ? `<div class="spread"><span>${t('spread')}</span><strong><bdi dir="ltr">${shekel(gap.amount)} (${gap.percent}%)</bdi></strong></div>` : ''}
+    ${staleNote()}
     <ul class="stack plain" aria-label="${t('productTitle')}">${list}</ul>
     <p class="muted small note">${icon('info', 16)}<span>${t('pricesFrom', { date: israeliDate(meta.generated_at) })}</span></p>
     <div class="actions"><button class="btn" data-action="scan">${icon('barcode', 20)}${t('scanAnother')}</button><button class="btn outline" data-action="add-to-list" data-code="${product.barcode}" data-name="${esc(product.name)}">${icon('plus', 20)}${t('addToList')}</button></div>`,
     { title: t('productTitle'), back: '#/', tab: 'scan' },
   );
+}
+
+const logged = new Set<string>();
+/** One log line per outcome while the app is open: going back and redrawing add nothing. */
+function logOnce(kind: LogKind, message: string): void {
+  const key = message.replace(/ \([\d.]+s\)$/, '');
+  if (logged.has(key)) return;
+  logged.add(key);
+  logActivity(kind, message);
+}
+
+/** Never a bare "not found": the product's name if anyone knows it, similar products, and prices people saw. */
+async function renderUnknown(code: string): Promise<void> {
+  const wanted = location.hash;
+  const barcode = normalizeBarcode(code);
+  const draw = (known: { name: string; brand: string } | null, hits: [string, string][], reported: { chain: string; price: number; time: string }[], busy: boolean) => {
+    const prices = reported
+      .map((p) => {
+        const chain = chainById(p.chain);
+        return chain && `<li class="card row"><span class="grow"><strong>${esc(chainName(chain))}</strong><span class="muted small">${israeliDate(p.time, false)}</span></span><strong class="price">${shekel(Number(p.price))}</strong></li>`;
+      })
+      .filter(Boolean)
+      .join('');
+    const options = (meta?.chains ?? []).map((c) => `<option value="${esc(c.id)}">${esc(chainName(c))}</option>`).join('');
+    page(
+      `<section class="unknown"><span class="empty-art">${icon('search', 56)}</span><h2>${known ? esc(known.name) : t('notFoundTitle')}</h2>
+        <p class="muted">${known ? `${known.brand ? `${esc(known.brand)} · ` : ''}${t('barcode', { code: esc(code) })}<br>${t('notFoundKnown')}` : t('notFoundText', { code: esc(code) })}</p></section>
+      ${busy ? `<p class="muted center-text" aria-busy="true">${t('loading')}</p>` : ''}
+      ${prices ? `<h2>${t('seenPrices')}</h2><ul class="stack plain">${prices}</ul>` : ''}
+      ${hits.length ? `<h2>${t('similar')}</h2><div class="stack">${hits.map(([c, name]) => `<a class="card row" href="#/product/${c}">${icon('search', 20)}<span class="grow">${esc(name)}</span></a>`).join('')}</div>` : ''}
+      ${barcode && options ? `<form class="card stack" data-form="seen" data-code="${barcode}"><h2 class="small-title">${t('seenTitle')}</h2><div class="seen-row">
+        <select name="chain" aria-label="${t('seenChain')}">${options}</select>
+        <input name="price" type="number" inputmode="decimal" min="0.1" max="9999" step="0.01" required placeholder="₪" aria-label="${t('seenPrice')}">
+        <button class="btn gold" type="submit">${t('seenAdd')}</button></div></form>` : ''}
+      <div class="actions"><button class="btn" data-action="scan">${icon('barcode', 20)}${t('scanAnother')}</button></div>`,
+      { title: t('productTitle'), back: '#/', tab: 'scan' },
+    );
+  };
+  const mine = barcode ? store.seenPrices(barcode) : [];
+  if (!barcode) return draw(null, [], [], false);
+  draw(null, [], mine, true);
+  const [known, shared] = await Promise.all([openFoodFacts(barcode), accountsEnabled() ? fetchReported(barcode).then((r) => r.prices, () => []) : []]);
+  const hits = known ? await similar(data, known.name) : [];
+  if (location.hash !== wanted) return;
+  draw(known, hits, [...mine, ...shared.filter((p) => !mine.some((m) => m.chain === p.chain))], false);
+}
+
+function addSeenPrice(form: HTMLFormElement): void {
+  const f = new FormData(form);
+  const chain = String(f.get('chain'));
+  const price = Math.round(Number(f.get('price')) * 100) / 100;
+  const code = form.dataset.code as string;
+  if (!(price > 0)) return;
+  store.addSeenPrice(code, chain, price);
+  logActivity('scan', `${code}: a shopper added ₪${price.toFixed(2)} at ${chain}`);
+  if (me?.status === 'approved') void reportPrice(code, chain, price).catch(() => undefined);
+  toast(t('seenThanks'));
+  form.reset();
+  render();
 }
 
 function renderLists(): void {
@@ -277,14 +410,15 @@ async function renderCompare(id: string): Promise<void> {
   const totals = compareBasket(list.items, products, meta!.chains);
   const splitChains = near ? meta!.chains.filter((c) => (near.get(c.id)?.km ?? Infinity) <= MAX_KM) : meta!.chains;
   const units = list.items.reduce((s, i) => s + i.qty, 0);
-  const foundText = (found: number) => (found === units ? t('allFound', { n: units }) : t('someFound', { found, n: units }));
+  if (totals[0]) logOnce('basket', `${units} items: cheapest ₪${totals[0].total.toFixed(2)} at ${totals[0].chain.en} (${totals[0].found} of ${units} found)`);
+  const foundText = (found: number) => (found === units && units === 1 ? t('oneFound') : found === units ? t('allFound', { n: units }) : t('someFound', { found, n: units }));
   const [best, ...rest] = totals;
   const dearest = totals.filter((r) => r.found === best?.found).at(-1);
   const others = rest
-    .map((r, i) => `<li class="card row"><span class="rank">${i + 2}</span><span class="grow"><strong>${esc(chainName(r.chain))}</strong><span class="muted small">${foundText(r.found)}</span></span><span class="end"><strong class="price">${shekel(r.total)}</strong>${r.found === best.found ? `<span class="small warn">+${shekel(r.total - best.total)}</span>` : ''}</span></li>`)
+    .map((r, i) => `<li class="card row"><span class="rank">${i + 2}</span><span class="grow"><strong>${esc(chainName(r.chain))}</strong><span class="muted small">${foundText(r.found)}</span></span><span class="end"><strong class="price">${shekel(r.total)}</strong>${r.found === best.found ? `<span class="small warn">${ltr(`+${shekel(r.total - best.total)}`)}</span>` : ''}</span></li>`)
     .join('');
   page(
-    `<p class="muted small summary">${icon('list', 18)}${esc(t('basketSummary', { list: list.name, n: units, c: totals.length }))}</p>
+    `${staleNote()}<p class="muted small summary">${icon('list', 18)}${esc(t('basketSummary', { list: list.name, n: units, c: totals.length }))}</p>
     ${best ? `<section class="best-basket" aria-label="${t('cheapestBasket')}">
       <span class="eyebrow">${t('cheapestBasket')}</span>
       <div class="line between"><h2>${esc(chainName(best.chain))}</h2><span class="big-price">${shekel(best.total)}</span></div>
@@ -334,11 +468,27 @@ function splitSection(r: SplitResult<{ barcode: string; qty: number; name: strin
     ${cost}${locateRow(near, hasStores)}</section>`;
 }
 
-function renderDeals(): void {
-  page(
-    `<div class="empty"><span class="empty-art">${icon('tag', 60)}</span><h2>${t('dealsEmptyTitle')}</h2><p class="muted">${t('dealsEmptyText')}</p><button class="btn wide" data-action="scan">${icon('barcode', 20)}${t('scanButton')}</button></div>`,
-    { title: t('dealsTitle'), tab: 'deals' },
-  );
+function dropRow([barcode, name, chainId, old, now, day]: Drop): string {
+  const chain = chainById(chainId);
+  const percent = Math.round((1 - now / old) * 100);
+  return `<a class="card row" href="#/product/${barcode}"><span class="grow"><strong>${esc(name)}</strong><span class="muted small">${t('dropAt', { chain: esc(chain ? chainName(chain) : chainId), date: israeliDate(day, false) })}</span></span>
+    <span class="end"><strong class="price good">${shekel(now)}</strong><span class="small muted">${t('wasPrice', { price: shekel(old) })} · ${ltr(`-${percent}%`)}</span></span></a>`;
+}
+
+async function renderDeals(): Promise<void> {
+  const wanted = location.hash;
+  const shell = (body: string) => page(`<p class="muted">${t('dealsIntro')}</p>${body}`, { title: t('dealsTitle'), tab: 'deals' });
+  shell(`<p class="muted" aria-busy="true">${t('loading')}</p>`);
+  const [drops] = await Promise.all([data.drops(), ensureMeta().catch(() => null)]);
+  if (location.hash !== wanted) return;
+  if (!drops.length) {
+    return shell(`<div class="empty"><span class="empty-art">${icon('tag', 60)}</span><h2>${t('dealsEmptyTitle')}</h2><p class="muted">${t('dealsEmptyText')}</p><button class="btn wide" data-action="scan">${icon('barcode', 20)}${t('scanButton')}</button></div>`);
+  }
+  const known = new Set([...store.recent.map((x) => x.barcode), ...store.lists.flatMap((l) => l.items.map((i) => i.barcode))]);
+  const mine = drops.filter((d) => known.has(d[0]));
+  const top = drops.filter((d) => !known.has(d[0])).slice(0, 40);
+  shell(`${known.size ? `<h2>${t('dealsMine')}</h2>${mine.length ? `<div class="stack">${mine.map(dropRow).join('')}</div>` : `<p class="muted">${t('dealsMineNone')}</p>`}` : ''}
+    ${top.length ? `<h2>${t('dealsTop')}</h2><div class="stack">${top.map(dropRow).join('')}</div>` : ''}`);
 }
 
 function renderAccount(): void {
@@ -346,7 +496,8 @@ function renderAccount(): void {
   const chains = meta
     ? meta.chains.map((c) => `<li class="row between"><span>${esc(chainName(c))}</span><span class="muted small">${t('updatedOn', { date: israeliDate(c.updated, false) })}</span></li>`).join('')
     : '';
-  const feedback = `https://github.com/adibend/barcode-price-compare/issues/new?title=${encodeURIComponent('משוב: ')}&body=${encodeURIComponent(`\n\n---\n${APP_VERSION} (${BUILD}) · ${isNative() ? 'Android' : 'Web'}`)}`;
+  // Without accounts there is no server mailbox: feedback opens a GitHub issue instead.
+  const feedback = accountsEnabled() ? '#/feedback' : `https://github.com/adibend/barcode-price-compare/issues/new?title=${encodeURIComponent('משוב: ')}&body=${encodeURIComponent(`\n\n---\n${APP_VERSION} (${BUILD}) · ${isNative() ? 'Android' : 'Web'}`)}`;
   page(
     `${accountsEnabled() ? `<nav class="menu card" aria-label="${t('yourAccount')}">${accountRows()}</nav>` : ''}
     <nav class="menu card" aria-label="${t('account')}">
@@ -357,10 +508,10 @@ function renderAccount(): void {
           .map((v) => `<option value="${v}"${theme === v ? ' selected' : ''}>${t(v === 'system' ? 'themeSystem' : v === 'light' ? 'themeLight' : 'themeDark')}</option>`)
           .join('')}</select></label>
       <button class="menu-row" data-action="tour">${icon('map', 22)}<span class="grow">${t('tour')}</span>${icon('chevron', 18)}</button>
-      <a class="menu-row" href="${feedback}" target="_blank" rel="noopener">${icon('chat', 22)}<span class="grow">${t('feedback')}</span>${icon('chevron', 18)}</a>
+      <a class="menu-row" href="${feedback}"${accountsEnabled() ? '' : ' target="_blank" rel="noopener"'}>${icon('chat', 22)}<span class="grow">${t('feedback')}</span>${icon('chevron', 18)}</a>
     </nav>
     ${chains ? `<section class="card"><h2 class="small-title">${icon('store', 20)}${t('chainsStatus')}</h2><ul class="plain stack tight">${chains}</ul></section>` : ''}
-    <p class="muted small center-text push">${t('version', { v: APP_VERSION, b: BUILD })}</p>`,
+    <footer class="muted small center-text push foot"><p>${t('sources')}</p>${accountsEnabled() ? `<p>${t('privacy')}</p>` : ''}<p>${t('version', { v: APP_VERSION, b: BUILD })}</p></footer>`,
     { title: t('account'), back: '#/', tab: '' },
   );
 }
@@ -398,6 +549,7 @@ async function refreshMe(): Promise<void> {
   } finally {
     meLoading = false;
   }
+  if (me && me.status !== 'blocked') void syncLists();
 }
 
 function accountRows(): string {
@@ -406,6 +558,7 @@ function accountRows(): string {
   if (!user) return `<a class="menu-row" href="#/login">${icon('user', 22)}<span class="grow">${t('signInOrUp')}</span>${icon('chevron', 18)}</a>`;
   const status = me ? t(me.status === 'approved' ? 'statusApproved' : me.status === 'blocked' ? 'statusBlocked' : 'statusPending') : '';
   return `<div class="menu-row">${icon('user', 22)}<span class="grow"><strong>${esc(user.name || user.email)}</strong><span class="muted small block">${esc(user.email)}${status ? ` · ${status}` : ''}</span></span></div>
+    ${me && me.status !== 'blocked' ? `<label class="menu-row">${icon('tag', 22)}<span class="grow">${t('alerts')}<span class="muted small block">${t('syncNote')}</span></span><input type="checkbox" data-setting="alerts" ${me.alerts ? 'checked' : ''}></label>` : ''}
     ${me?.admin ? `<a class="menu-row" href="#/admin">${icon('shield', 22)}<span class="grow">${t('adminTitle')}</span>${icon('chevron', 18)}</a>` : ''}
     <button class="menu-row warn-text" data-action="sign-out">${icon('out', 22)}<span class="grow">${t('signOut')}</span></button>`;
 }
@@ -437,6 +590,60 @@ function renderLogin(mode: string): void {
 
 const GOOGLE_ICON =
   '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.3z"/><path fill="#34A853" d="M12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22z"/><path fill="#FBBC05" d="M6.4 14c-.2-.6-.3-1.3-.3-2s.1-1.4.3-2V7.4H3.1a10 10 0 0 0 0 9.2z"/><path fill="#EA4335" d="M12 6c1.5 0 2.8.5 3.8 1.5l2.9-2.9A10 10 0 0 0 3.1 7.4L6.4 10C7.2 7.7 9.4 6 12 6z"/></svg>';
+
+function renderFeedback(): void {
+  if (!accountsEnabled()) return go('#/account');
+  page(
+    `<form class="stack" data-form="feedback"><label class="stack"><span class="muted">${t('feedbackText')}</span><textarea class="box" name="text" rows="6" maxlength="2000" required></textarea></label>
+      <button class="btn" type="submit">${icon('send', 20)}${t('send')}</button></form>`,
+    { title: t('feedbackTitle'), back: '#/account', tab: '' },
+  );
+}
+
+async function submitFeedback(form: HTMLFormElement): Promise<void> {
+  const box = form.elements.namedItem('text') as HTMLTextAreaElement;
+  const text = box.value.trim();
+  if (!text) return;
+  const button = form.querySelector('button');
+  if (button) button.disabled = true;
+  try {
+    await startAuth();
+    await sendFeedback(text);
+    box.value = '';
+    toast(t('feedbackThanks'));
+    go('#/account');
+  } catch {
+    if (button) button.disabled = false;
+    toast(t('errGeneric')); // the text stays in the box
+  }
+}
+
+// Lists follow the account: read on sign-in and on every return to the app, written after a change.
+let syncTimer = 0;
+let syncing = false;
+async function syncLists(): Promise<void> {
+  if (!currentUser() || me?.status === 'blocked') return;
+  if (syncing) return store.onListsChange(); // a change during a sync: go again after it
+  syncing = true;
+  try {
+    const { data: remote } = await fetchLists();
+    const before = JSON.stringify(store.synced);
+    const merged = JSON.stringify(mergeLists(store.synced, parseLists(remote)));
+    if (merged !== before) {
+      store.replaceSynced(parseLists(merged));
+      if (/^#\/(lists|list\/|compare\/)/.test(location.hash)) render();
+    }
+    if (merged !== remote) await saveLists(merged);
+  } catch {
+    // Offline or waiting: the lists stay on the device and are sent next time.
+  } finally {
+    syncing = false;
+  }
+}
+store.onListsChange = () => {
+  window.clearTimeout(syncTimer);
+  syncTimer = window.setTimeout(() => void syncLists(), 1500);
+};
 
 function gate(): string | null {
   if (!accountsEnabled()) return `<div class="empty"><span class="empty-art">${icon('spark', 60)}</span><h2>${t('aiSoonTitle')}</h2><p class="muted">${t('aiSoonText')}</p></div>`;
@@ -512,7 +719,8 @@ async function ask(message: string): Promise<void> {
         return { query: i.query, qty: i.qty, product };
       }),
     );
-    chat.push({ who: 'ai', text: answer.reply, items });
+    const reply = answer.reply || t(items.length ? 'aiListReady' : 'aiNoItems');
+    chat.push({ who: 'ai', text: lang() === 'he' ? heAgree(reply) : reply, items });
     if (me) me.ai.used = answer.used;
   } catch (error) {
     const code = error instanceof ApiError ? error.code : '';
@@ -536,12 +744,51 @@ function saveChatList(index: number): void {
 }
 
 let adminUsers: AdminUser[] | null = null;
+let adminLogs: LogLine[] = [];
+let logKind: LogKind | 'all' = 'all';
+const LOG_NAMES: Record<LogKind | 'all', Key> = {
+  all: 'logAll', feedback: 'logFeedback', error: 'logError', scan: 'logScan', search: 'logSearch', basket: 'logBasket', ai: 'logAi', signin: 'logSignin', alert: 'logAlert', admin: 'logAdmin',
+};
+
+/** Whose line it is: an account, or an anonymous session (named when that person signed in later). */
+function logOwner(l: LogLine): string {
+  if (l.email !== 'anonymous') return l.email;
+  const owner = adminUsers?.find((u) => u.uid === l.uid || u.anonUids?.includes(l.uid));
+  return owner ? t('beforeSignIn', { email: owner.email }) : t('anonymous', { id: l.uid.slice(0, 6) });
+}
+
+function activityHtml(): string {
+  const rows = adminLogs.filter((l) => logKind === 'all' || l.kind === logKind);
+  const chips = (Object.keys(LOG_NAMES) as (LogKind | 'all')[]).map((k) => `<button class="chip${k === logKind ? ' on' : ''}" data-action="log-kind" data-kind="${k}" aria-pressed="${k === logKind}">${t(LOG_NAMES[k])}</button>`).join('');
+  const list = rows
+    .map((l) => `<li><span class="muted small">${israeliDate(l.time)} · ${esc(logOwner(l))} · <bdi>${esc(l.app)}</bdi></span><span><b>${t(LOG_NAMES[l.kind] ?? 'logAll')}</b> <bdi>${esc(l.message)}</bdi></span></li>`)
+    .join('');
+  return `<section class="stack" aria-label="${t('activity')}"><div class="row between"><h2>${t('activity')}</h2><button class="link" data-action="report">${t('downloadReport')}</button></div>
+    <div class="chips start">${chips}</div>${list ? `<ul class="plain card log">${list}</ul>` : `<p class="muted">${t('activityNone')}</p>`}</section>`;
+}
+
+/** People and the last 500 activity lines in one file, for the admin only. */
+async function downloadReport(): Promise<void> {
+  try {
+    const { logs } = await fetchLogs(500);
+    const blob = new Blob([JSON.stringify({ made: new Date().toISOString(), app: APP_VERSION, prices: meta, users: adminUsers, logs }, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `sal-chacham-report-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  } catch {
+    toast(t('errGeneric'));
+  }
+}
 
 async function renderAdmin(): Promise<void> {
   if (!me?.admin) return go('#/account');
   page(`<p class="muted" aria-busy="true">${t('loading')}</p>`, { title: t('adminTitle'), back: '#/account', tab: '' });
   try {
-    adminUsers = (await fetchUsers()).users;
+    const [people, activity] = await Promise.all([fetchUsers(), fetchLogs().catch(() => ({ logs: [] }))]);
+    adminUsers = people.users;
+    adminLogs = activity.logs;
   } catch {
     return page(errorBox(), { title: t('adminTitle'), back: '#/account', tab: '' });
   }
@@ -566,7 +813,8 @@ function drawAdmin(): void {
     : `<li class="muted">${t('noPending')}</li>`;
   const othersHtml = others
     .map(
-      (u) => `<li class="menu-row"><span class="grow">${who(u)}<span class="muted small block">${t('aiTodayCount', { n: u.aiToday })}</span></span>
+      (u) => `<li class="menu-row"><span class="grow">${who(u)}<span class="muted small block">${t('aiTodayCount', { n: u.aiToday })}${u.lastSeen ? ` · ${t('lastSeen', { date: israeliDate(u.lastSeen) })}` : ''}${u.app ? ` · <bdi>${esc(u.app)}</bdi>` : ''}</span>
+        <form class="limit" data-form="ai-limit" data-uid="${esc(u.uid)}"><label class="small">${t('aiLimitLabel')} <input name="limit-${esc(u.uid)}" type="number" min="5" max="200" step="5" value="${u.aiLimit}"></label><button class="link" type="submit">${t('saveLimit')}</button></form></span>
       <span class="small ${u.status === 'blocked' ? 'warn-text' : 'sage-text'}">${statusText(u.status)}</span>
       ${u.email === me?.email ? '' : `<button class="link" data-action="user-status" data-uid="${esc(u.uid)}" data-status="${u.status === 'blocked' ? 'approved' : 'blocked'}">${t(u.status === 'blocked' ? 'unblock' : 'block')}</button>`}</li>`,
     )
@@ -575,20 +823,32 @@ function drawAdmin(): void {
     `<div class="stats"><div class="card"><strong>${pending.length}</strong><span>${t('pendingCount')}</span></div><div class="card"><strong>${others.filter((u) => u.status === 'approved').length}</strong><span>${t('activeCount')}</span></div><div class="card"><strong>${aiToday}</strong><span>${t('aiTodayTotal')}</span></div></div>
     <h2>${t('waitingApproval')}</h2><ul class="plain stack">${pendingHtml}</ul>
     <h2>${t('usersTitle')}</h2><ul class="plain menu card">${othersHtml}</ul>
-    <p class="muted small">${t('adminMailNote')}</p>`,
+    <p class="muted small">${t('adminMailNote')}</p>${activityHtml()}`,
     { title: t('adminTitle'), back: '#/account', tab: '' },
   );
 }
 
 async function changeStatus(uid: string, status: Status): Promise<void> {
   try {
-    await setUserStatus(uid, status);
+    await updateUser(uid, { status });
     const user = adminUsers?.find((u) => u.uid === uid);
     if (user) user.status = status;
     toast(t(status === 'approved' ? 'approvedToast' : 'blockedToast'));
     drawAdmin();
   } catch {
     toast(t('aiError'));
+  }
+}
+
+async function saveLimit(form: HTMLFormElement): Promise<void> {
+  const uid = form.dataset.uid as string;
+  try {
+    const { aiLimit } = await updateUser(uid, { aiLimit: Number(form.querySelector('input')?.value) });
+    const user = adminUsers?.find((u) => u.uid === uid);
+    if (user && aiLimit) user.aiLimit = aiLimit;
+    toast(t('limitSaved'));
+  } catch {
+    toast(t('errGeneric'));
   }
 }
 
@@ -602,6 +862,7 @@ async function submitAuth(form: HTMLFormElement): Promise<void> {
     if (form.dataset.form === 'signup') await signUp(email, password, String(f.get('name') ?? '').trim());
     else await signIn(email, password);
     await refreshMe();
+    logActivity('signin', form.dataset.form === 'signup' ? 'created an account' : 'signed in');
     authBusy = false;
     go('#/assistant');
   } catch (error) {
@@ -678,6 +939,7 @@ function addToList(code: string, name: string): void {
 }
 
 let searchSeq = 0;
+let missTimer = 0;
 async function showResults(query: string, intoList: boolean): Promise<void> {
   const box = document.getElementById('results');
   if (!box) return;
@@ -695,6 +957,13 @@ async function showResults(query: string, intoList: boolean): Promise<void> {
   try {
     const hits = await data.search(query, 12);
     if (seq !== searchSeq) return;
+    window.clearTimeout(missTimer);
+    if (!hits.length) {
+      box.innerHTML = `<p class="muted">${t('noResults')}</p>`;
+      // Logged only once typing stops, so half-typed words aren't.
+      missTimer = window.setTimeout(() => logOnce('search', `"${query.trim().slice(0, 60)}": no products`), 2000);
+      return;
+    }
     box.innerHTML = hits
       .map(([code, name]) => `<button class="card row result" data-action="pick" data-code="${code}" data-name="${esc(name)}">${icon(intoList ? 'plus' : 'search', 20)}<span class="grow">${esc(name)}</span></button>`)
       .join('');
@@ -727,8 +996,13 @@ root.addEventListener('click', (event) => {
       if (location.hash.startsWith('#/list/') && scanTarget) {
         const list = store.addItem(scanTarget.listId, el.dataset.code!, el.dataset.name!);
         if (list) toast(t('addedToList', { list: list.name }));
+        // Added: the box is ready for the next product.
+        const box = document.querySelector<HTMLInputElement>('form[data-form="list-search"] input');
+        if (box) box.value = '';
+        document.getElementById('results')?.replaceChildren();
         render();
       } else {
+        logOnce('search', `picked ${el.dataset.code} ${(el.dataset.name ?? '').slice(0, 60)}`);
         go(`#/product/${el.dataset.code}`);
       }
       break;
@@ -785,6 +1059,17 @@ root.addEventListener('click', (event) => {
         .catch(() => toast(t('errGeneric')));
       break;
     }
+    case 'install-seen':
+      store.updateSettings({ installSeen: true });
+      render();
+      break;
+    case 'log-kind':
+      logKind = el.dataset.kind as LogKind | 'all';
+      drawAdmin();
+      break;
+    case 'report':
+      void downloadReport();
+      break;
     case 'sign-out':
       void signOut().then(() => {
         me = null;
@@ -825,6 +1110,9 @@ root.addEventListener('submit', (event) => {
   const form = event.target as HTMLFormElement;
   event.preventDefault();
   if (form.dataset.form === 'signin' || form.dataset.form === 'signup') return void submitAuth(form);
+  if (form.dataset.form === 'feedback') return void submitFeedback(form);
+  if (form.dataset.form === 'seen') return addSeenPrice(form);
+  if (form.dataset.form === 'ai-limit') return void saveLimit(form);
   if (form.dataset.form === 'ask') {
     const input = form.elements.namedItem('message') as HTMLInputElement;
     const text = input.value;
@@ -833,7 +1121,7 @@ root.addEventListener('submit', (event) => {
   }
   const value = String(new FormData(form).get(form.dataset.form === 'manual' ? 'code' : 'q') ?? '');
   if (form.dataset.form === 'manual') void handleCode(value);
-  else void showResults(value, form.dataset.form === 'list-search');
+  else void showResults(value, form.dataset.form === 'list-search').then(() => document.querySelector<HTMLElement>('#results [data-action="pick"]')?.click());
 });
 
 root.addEventListener('input', (event) => {
@@ -849,6 +1137,17 @@ root.addEventListener('change', (event) => {
     setLang(select.value as Lang);
     document.title = t('appName');
     render();
+  } else if (select.dataset.setting === 'alerts') {
+    const box = event.target as HTMLInputElement;
+    const on = box.checked;
+    setAlerts(on)
+      .then((x) => {
+        if (me) me.alerts = x.alerts;
+      })
+      .catch(() => {
+        box.checked = !on;
+        toast(t('errGeneric'));
+      });
   } else if (select.dataset.setting === 'stopCost') {
     const value = Math.max(0, Math.min(200, Number(select.value) || 0));
     store.updateSettings({ stopCost: value });
@@ -882,8 +1181,11 @@ function render(): void {
     case 'compare':
       void renderCompare(arg);
       break;
+    case 'feedback':
+      renderFeedback();
+      break;
     case 'deals':
-      renderDeals();
+      void renderDeals();
       break;
     case 'account':
       renderAccount();
@@ -900,8 +1202,12 @@ function render(): void {
     default:
       renderHome();
   }
-  window.scrollTo(0, 0);
+  // A redraw of the same screen keeps its place; a new screen starts at the top.
+  if (shownHash !== location.hash) window.scrollTo(0, 0);
+  shownHash = location.hash;
 }
+
+let shownHash: string | null = null;
 
 async function refreshUpdate(): Promise<void> {
   const found = await checkForUpdate();
@@ -920,7 +1226,22 @@ function openDeepLink(url: string): void {
   }
 }
 
+/** Android's back button: closes the tour, then goes up one screen, and leaves the app from home. */
+function goBack(): void {
+  if (tourStep >= 0) {
+    tourStep = -1;
+    store.updateSettings({ tourDone: true });
+    return render();
+  }
+  const route = location.hash.replace(/^#\/?/, '');
+  if (!route) return void CapApp.exitApp();
+  const up = document.querySelector<HTMLAnchorElement>('a.back, .camera a.icon-btn');
+  go(up?.getAttribute('href') ?? '#/');
+}
+
 async function start(): Promise<void> {
+  window.addEventListener('error', (e) => logOnce('error', `${e.message} @${(e.filename ?? '').split('/').pop()}:${e.lineno}`));
+  window.addEventListener('unhandledrejection', (e) => logOnce('error', String(e.reason).slice(0, 200)));
   setLang(detectLang());
   document.title = t('appName');
   applyTheme(store.settings.theme);
@@ -934,13 +1255,18 @@ async function start(): Promise<void> {
     onUserChange(() => void refreshMe().then(() => accountRoute() && render()));
     void startAuth()
       .then(refreshMe)
-      .then(() => accountRoute() && render());
+      .then(() => accountRoute() && render())
+      .catch(() => undefined); // offline: scanning and comparing work without an account
   }
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void refreshUpdate());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    void refreshUpdate();
+    void syncLists();
+  });
   if (isNative()) {
     void CapApp.addListener('resume', () => void refreshUpdate());
     void CapApp.addListener('appUrlOpen', ({ url }) => openDeepLink(url));
-    void CapApp.addListener('backButton', ({ canGoBack }) => (canGoBack ? history.back() : void CapApp.exitApp()));
+    void CapApp.addListener('backButton', () => goBack());
     const launch = await CapApp.getLaunchUrl();
     if (launch?.url) openDeepLink(launch.url);
   }

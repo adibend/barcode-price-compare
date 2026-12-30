@@ -12,6 +12,7 @@ interface Api {
   status?: 'pending' | 'approved' | 'blocked';
   admin?: boolean;
   used?: number;
+  lists?: string;
   calls: { path: string; body: unknown }[];
 }
 
@@ -23,7 +24,23 @@ async function mockApi(page: Page, api: Api) {
     api.calls.push({ path, body });
     const reply = (json: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(json) });
     if (!(route.request().headers().authorization ?? '').startsWith('Bearer fake:')) return reply({ error: 'sign_in' }, 401);
-    if (path === 'me') return reply({ status: api.status ?? 'pending', admin: api.admin ?? false, email: 'dana@example.com', ai: { used: api.used ?? 0, limit: 20, enabled: true } });
+    if (path === 'me') return reply({ status: api.status ?? 'pending', admin: api.admin ?? false, email: 'dana@example.com', alerts: false, ai: { used: api.used ?? 0, limit: 20, enabled: true } });
+    if (path === 'lists') {
+      if (body) api.lists = (body as { data: string }).data;
+      return reply(body ? { ok: true } : { data: api.lists ?? '' });
+    }
+    if (path === 'alerts') return reply({ alerts: (body as { on: boolean }).on });
+    if (path === 'log' || path === 'feedback') return reply({ ok: true, mailed: true });
+    if (path === 'admin/logs') {
+      const line = { time: '2026-12-21T06:00:00Z', app: '1.1.0 (7) web' };
+      return reply({
+        logs: [
+          { ...line, id: '3', uid: 'u1', email: 'dana@example.com', kind: 'scan', message: '7290000066325 במבה: cheapest ₪4.00 at Rami Levy (0.4s)' },
+          { ...line, id: '2', uid: 'anon-of-dana', email: 'anonymous', kind: 'scan', message: '7290099999999: not found' },
+          { ...line, id: '1', uid: 'stranger1', email: 'anonymous', kind: 'feedback', message: 'More chains please' },
+        ],
+      });
+    }
     if (path === 'assistant') {
       if ((api.used ?? 0) >= 20) return reply({ error: 'quota' }, 429);
       api.used = (api.used ?? 0) + 1;
@@ -32,12 +49,12 @@ async function mockApi(page: Page, api: Api) {
     if (path === 'admin/users') {
       return reply({
         users: [
-          { uid: 'u2', email: 'yossi@example.com', name: 'יוסי', status: 'pending', created: '2026-12-21T05:00:00Z', aiToday: 0 },
-          { uid: 'u1', email: 'dana@example.com', name: 'Dana', status: 'approved', created: '2026-12-20T05:00:00Z', aiToday: 4 },
+          { uid: 'u2', email: 'yossi@example.com', name: 'יוסי', status: 'pending', created: '2026-12-21T05:00:00Z', aiToday: 0, aiLimit: 20, lastSeen: '', app: '', anonUids: [] },
+          { uid: 'u1', email: 'dana@example.com', name: 'Dana', status: 'approved', created: '2026-12-20T05:00:00Z', aiToday: 4, aiLimit: 20, lastSeen: '2026-12-21T06:00:00Z', app: '1.1.0 (7) web', anonUids: ['anon-of-dana'] },
         ],
       });
     }
-    if (path.startsWith('admin/users/')) return reply({ uid: path.split('/')[2], status: (body as { status: string }).status });
+    if (path.startsWith('admin/users/')) return reply({ uid: path.split('/')[2], ...(body as object) });
     return reply({ error: 'not_found' }, 404);
   });
 }
@@ -110,4 +127,73 @@ test('admin approves a new user', async ({ page }) => {
   await expect(page.getByText(pick('המשתמש אושר', 'User approved'))).toBeVisible();
   expect(api.calls.find((c) => c.path === 'admin/users/u2')?.body).toEqual({ status: 'approved' });
   await expect(page.getByText(pick('אין בקשות חדשות.', 'No new requests.'))).toBeVisible();
+});
+
+const asUser = (page: Page, uid = 'u1') => page.addInitScript((id) => localStorage.setItem('sal-chacham:fake-user', JSON.stringify({ uid: id, email: 'dana@example.com', name: 'Dana', verified: true })), uid);
+
+test('admin sees the activity log, filters it, and sets an AI limit', async ({ page }) => {
+  const api: Api = { status: 'approved', admin: true, calls: [] };
+  await mockApi(page, api);
+  await asUser(page, 'boss');
+  await open(page, '#/account');
+  await page.getByRole('link', { name: pick('ניהול משתמשים', 'Manage users') }).click();
+  const log = page.getByRole('region', { name: pick('יומן פעילות', 'Activity log') });
+  await expect(log.getByRole('listitem')).toHaveCount(3);
+  // An anonymous scan by someone who signed in later is shown as theirs.
+  await expect(log.getByRole('listitem').nth(1)).toContainText(pick('dana@example.com (לפני כניסה)', 'dana@example.com (before signing in)'));
+  await shot(page, '16-admin-log');
+  await log.getByRole('button', { name: pick('משוב', 'Feedback') }).click();
+  await expect(log.getByRole('listitem')).toHaveCount(1);
+  await expect(log.getByRole('listitem')).toContainText(pick('אנונימי strang', 'anonymous strang'));
+  const dana = page.getByRole('listitem').filter({ hasText: 'dana@example.com' }).first();
+  await dana.getByRole('spinbutton').fill('50');
+  await dana.getByRole('button', { name: pick('שמירה', 'Save') }).click();
+  await expect(page.getByText(pick('המגבלה נשמרה', 'Limit saved'))).toBeVisible();
+  expect(api.calls.find((c) => c.path === 'admin/users/u1')?.body).toEqual({ aiLimit: 50 });
+});
+
+test('feedback is sent from inside the app, signed in or not', async ({ page }) => {
+  const api: Api = { calls: [] };
+  await mockApi(page, api);
+  await open(page, '#/account');
+  await page.getByRole('link', { name: pick('שליחת משוב', 'Send feedback') }).click();
+  await page.getByRole('textbox').fill('עובד מצוין');
+  await page.getByRole('button', { name: pick('שליחה', 'Send') }).click();
+  await expect(page.getByText(pick('תודה! המשוב נשלח', 'Thank you! Feedback sent'))).toBeVisible();
+  expect(api.calls.find((c) => c.path === 'feedback')?.body).toEqual({ text: 'עובד מצוין' });
+});
+
+test('lists from another device appear after signing in, and changes are saved back', async ({ page }) => {
+  const api: Api = { status: 'pending', calls: [], lists: JSON.stringify([{ id: 'far1', name: 'מהמחשב', updated: '2026-12-20T00:00:00Z', items: [{ barcode: '7290000066325', name: 'במבה אסם 80 גרם', qty: 2 }] }]) };
+  await mockApi(page, api);
+  await asUser(page);
+  await open(page, '#/lists');
+  await page.getByRole('link', { name: /^מהמחשב/ }).click();
+  await page.getByRole('button', { name: new RegExp(`${pick('הוספה', 'Add one')} במבה`) }).click();
+  await expect.poll(() => api.lists).toContain('"qty":3');
+});
+
+test('scans are logged with their outcome, once', async ({ page }) => {
+  const api: Api = { calls: [] };
+  await mockApi(page, api);
+  await page.route('https://world.openfoodfacts.org/**', (route) => route.fulfill({ status: 404, json: {} }));
+  await open(page, '#/product/7290000066325');
+  const messages = () => api.calls.filter((c) => c.path === 'log').map((c) => (c.body as { message: string }).message);
+  await expect.poll(messages).toHaveLength(1);
+  expect(messages()[0]).toMatch(/^7290000066325 .*cheapest ₪4\.00 at Rami Levy/);
+  await page.goto('./#/product/7290099999999');
+  await expect.poll(messages).toContain('7290099999999: not found');
+  await page.goto('./#/product/7290000066325');
+  await expect(page.getByRole('heading', { name: /במבה/ })).toBeVisible();
+  expect(messages()).toHaveLength(2);
+});
+
+test('price-drop emails are switched on from the account screen', async ({ page }) => {
+  const api: Api = { status: 'approved', calls: [] };
+  await mockApi(page, api);
+  await asUser(page);
+  await open(page, '#/account');
+  await page.getByRole('checkbox').check();
+  await expect.poll(() => api.calls.find((c) => c.path === 'alerts')?.body).toEqual({ on: true });
+  await shot(page, '17-account');
 });

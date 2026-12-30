@@ -39,6 +39,7 @@ jobs:
   tests:
     needs: version
     uses: ./.github/workflows/ci.yml
+    secrets: inherit
 
   publish:
     needs: [ version, tests ]
@@ -62,6 +63,11 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - name: Check that Firebase is this app's own project
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FIREBASE_WEB_CONFIG: ${{ secrets.FIREBASE_WEB_CONFIG }}
+        run: bash scripts/check-firebase-project.sh
       - name: Find the site address on Cloudflare
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -105,7 +111,7 @@ jobs:
       - name: Assemble the site with the current prices
         run: |
           mkdir -p prices
-          gh release download prices --repo "$GITHUB_REPOSITORY" --dir prices --pattern prices.tsv.gz --pattern chain_dates.json --pattern stores.json \
+          gh release download prices --repo "$GITHUB_REPOSITORY" --dir prices --pattern prices.tsv.gz --pattern chain_dates.json --pattern stores.json --pattern drops.json \
           || gh release download latest --repo "$GITHUB_REPOSITORY" --dir prices --pattern prices.tsv.gz
           [ -f prices/chain_dates.json ] || echo '{}' > prices/chain_dates.json
           mkdir -p dist && tar -xzf web-dist.tgz -C dist
@@ -117,6 +123,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}

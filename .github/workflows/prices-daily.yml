@@ -37,7 +37,7 @@ jobs:
         run: |
           mkdir -p previous
           gh release download prices --repo "$GITHUB_REPOSITORY" --dir previous \
-            --pattern prices.tsv.gz --pattern chain_dates.json --pattern stores.json --pattern geo-cache.json \
+            --pattern prices.tsv.gz --pattern chain_dates.json --pattern stores.json --pattern geo-cache.json --pattern drops.json \
           || gh release download latest --repo "$GITHUB_REPOSITORY" --dir previous --pattern prices.tsv.gz \
           || echo "No earlier prices"
           ls -la previous
@@ -53,13 +53,19 @@ jobs:
         run: |
           cp ../previous/geo-cache.json ../geo-cache.json 2>/dev/null || echo '{}' > ../geo-cache.json
           python stores.py --out ../stores.json --cache ../geo-cache.json --previous ../previous/stores.json
+      - name: Find price drops since the last run
+        continue-on-error: true
+        working-directory: data_pipeline
+        run: |
+          python drops.py --prices ../prices.tsv.gz --dates ../chain_dates.json --out ../drops.json \
+            --previous ../previous/prices.tsv.gz --previous-dates ../previous/chain_dates.json --previous-drops ../previous/drops.json
       - name: Publish the prices
         run: |
           if ! gh release view prices --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release create prices --prerelease --title "Daily prices" \
               --notes "Price data refreshed every morning. Not an app release." --repo "$GITHUB_REPOSITORY"
           fi
-          extra=$(ls stores.json geo-cache.json 2>/dev/null || true)
+          extra=$(ls stores.json geo-cache.json drops.json 2>/dev/null || true)
           gh release upload prices prices.tsv.gz chain_dates.json $extra --clobber --repo "$GITHUB_REPOSITORY"
       - name: Warn when a pilot chain has stale prices
         continue-on-error: true   # a warning must never stop the site update
@@ -92,6 +98,12 @@ jobs:
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern web-dist.tgz --dir release
           mkdir -p dist && tar -xzf release/web-dist.tgz -C dist
           build=$(cat dist/BUILD 2>/dev/null || echo "?")
+          # Publish the released server code and settings with the new prices: code on main that isn't
+          # released yet must not reach users through this job.
+          git fetch --depth 1 origin "refs/tags/$tag:refs/tags/$tag"
+          rm -rf web/worker
+          git checkout "$tag" -- wrangler.jsonc
+          git checkout "$tag" -- web/worker 2>/dev/null || echo "$tag has no server code"
           bash scripts/assemble-site.sh dist prices.tsv.gz chain_dates.json "${tag#v}" "$build" site
           echo "deploy=true" >> "$GITHUB_OUTPUT"
       - name: Deploy to Cloudflare (Worker with static files)
@@ -103,6 +115,8 @@ jobs:
         run: |
           echo "SITE_URL=$(bash scripts/cloudflare-site.sh)" >> "$GITHUB_ENV"
           npx --yes wrangler@4 deploy
-      - name: Check the site answers
+      - name: Check the site answers with today's prices
         if: steps.site.outputs.deploy == 'true'
+        env:
+          MAX_AGE_HOURS: "6"
         run: bash scripts/check-site.sh "$SITE_URL"

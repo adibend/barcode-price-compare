@@ -1,4 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+const VERSION = (JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }).version;
+
+// No outside service is called: names of unknown barcodes come from here.
+test.beforeEach(async ({ page }) => {
+  await page.route('https://world.openfoodfacts.org/**', (route) => route.fulfill({ status: 404, json: {} }));
+  await page.route('**/api/**', (route) => route.fulfill({ json: { prices: [] } }));
+});
 
 const pick = (hebrew: string, english: string) => (test.info().project.name === 'hebrew' ? hebrew : english);
 
@@ -130,13 +139,27 @@ test('add to list from a product page', async ({ page }) => {
   await expect(page.getByRole('link', { name: new RegExp(`^${pick('קניות שבועיות', 'Weekly shopping')}`) })).toBeVisible();
 });
 
-test('deals tab and account menu', async ({ page }) => {
-  await open(page, '#/deals');
-  await expect(page.getByRole('heading', { name: pick('מבצעים בדרך', 'Deals are coming') })).toBeVisible();
+test('deals: price drops on your products first', async ({ page }) => {
+  await open(page, '#/product/7290000042435');
+  await expect(page.getByRole('heading', { name: /חלב תנובה/ })).toBeVisible();
+  await page.getByRole('link', { name: pick('מבצעים', 'Deals') }).click();
+  await expect(page.getByRole('heading', { name: pick('במוצרים שלך', 'On your products') })).toBeVisible();
+  const drops = page.locator('main a.card');
+  await expect(drops).toHaveCount(2);
+  await expect(drops.first()).toContainText('חלב תנובה');
+  await expect(drops.first()).toContainText('₪6.90');
+  await expect(drops.first()).toContainText('₪8.50');
+  await expect(drops.first()).toContainText('-19%');
   await shot(page, '07-deals');
+});
+
+test('deals tab without data still says something, and the account menu', async ({ page }) => {
+  await page.route('**/data/drops.json', (route) => route.fulfill({ status: 404 }));
+  await open(page, '#/deals');
+  await expect(page.getByRole('heading', { name: pick('אין ירידות מחיר כרגע', 'No price drops right now') })).toBeVisible();
   await page.getByRole('link', { name: pick('תפריט חשבון', 'Account menu') }).click();
   await expect(page.getByText(pick('מצב הרשתות', 'Chain status'))).toBeVisible();
-  await expect(page.getByText(/1\.0\.0/)).toBeVisible();
+  await expect(page.getByText(new RegExp(VERSION.replaceAll('.', '\\.')))).toBeVisible();
   await shot(page, '08-account');
 });
 
@@ -175,3 +198,71 @@ test('no horizontal overflow on a small phone', async ({ page }) => {
   }
 });
 
+
+test('an unknown barcode: its name, similar products, and a price you saw', async ({ page }) => {
+  await page.route('https://world.openfoodfacts.org/**', (route) => route.fulfill({ json: { product: { product_name_he: 'חלב תנובה עמיד 1 ליטר', brands: 'תנובה' } } }));
+  await open(page, '#/product/7290099999999');
+  await expect(page.getByRole('heading', { name: 'חלב תנובה עמיד 1 ליטר' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /חלב תנובה 3%/ })).toBeVisible();
+  await page.getByRole('combobox', { name: pick('רשת', 'Chain') }).selectOption('rami_levy');
+  await page.getByRole('spinbutton', { name: pick('מחיר', 'Price') }).fill('7.5');
+  await page.getByRole('button', { name: pick('הוספת מחיר', 'Add price') }).click();
+  await expect(page.getByRole('heading', { name: pick('מחירים שדיווחו קונים (לא מאומתים)', 'Prices reported by shoppers (not verified)') })).toBeVisible();
+  await expect(page.getByText('₪7.50')).toBeVisible();
+  await shot(page, '14-unknown');
+  await page.reload();
+  await expect(page.getByText('₪7.50')).toBeVisible();
+});
+
+test('a search with no match says what to do; Enter opens the first match', async ({ page }) => {
+  await open(page);
+  const box = page.getByRole('searchbox', { name: pick('חיפוש מוצר', 'Search products') });
+  await box.fill('קוויאר');
+  await expect(page.getByText(pick('לא מצאנו מוצר בשם הזה', 'No product with that name'))).toBeVisible();
+  await box.fill('ביצים');
+  await box.press('Enter');
+  await expect(page.getByRole('heading', { name: /ביצים/ })).toBeVisible();
+});
+
+test('a redraw does not steal the text box', async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/version.json*', async (route) => {
+    await held;
+    await route.fulfill({ json: { version: '9.9.9', build: '1' } });
+  });
+  await open(page);
+  const box = page.getByRole('searchbox', { name: pick('חיפוש מוצר', 'Search products') });
+  await box.pressSequentially('במבה אס');
+  await expect(page.locator('#results button')).toHaveCount(1);
+  release(); // the update banner redraws the screen while typing
+  await expect(page.getByText(/9\.9\.9/)).toBeVisible();
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue('במבה אס');
+  await expect(page.locator('#results button')).toHaveCount(1);
+  await page.keyboard.press('Backspace');
+  await expect(box).toHaveValue('במבה א');
+});
+
+test('old prices are said plainly', async ({ page }) => {
+  const meta = JSON.parse(readFileSync('tests/fixtures/data/meta.json', 'utf8')) as { generated_at: string };
+  await page.clock.setFixedTime(new Date(Date.parse(meta.generated_at) + 9 * 86_400_000));
+  await open(page);
+  await expect(page.getByRole('note')).toContainText(pick('המחירים לא התעדכנו מאז 21.12.2026', 'Prices haven’t been refreshed since 21.12.2026'));
+  await shot(page, '15-stale');
+  await page.clock.setFixedTime(new Date(Date.parse(meta.generated_at) + 3_600_000));
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.getByRole('note')).toBeHidden();
+});
+
+test.describe('on an iPhone', () => {
+  test.use({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+  test('says how to install, until dismissed', async ({ page }) => {
+    await open(page);
+    await expect(page.getByText(pick('להתקנה באייפון', 'To install on iPhone'))).toBeVisible();
+    await page.getByRole('button', { name: pick('הבנתי', 'Got it') }).click();
+    await page.reload();
+    await expect(page.getByText(pick('להתקנה באייפון', 'To install on iPhone'))).toBeHidden();
+  });
+});

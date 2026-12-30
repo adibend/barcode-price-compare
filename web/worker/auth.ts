@@ -23,6 +23,8 @@ export interface FirebaseUser {
   email: string;
   emailVerified: boolean;
   name: string;
+  /** A signed-out visitor's session: it can only add log lines and send feedback. */
+  anonymous: boolean;
 }
 
 const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
@@ -59,6 +61,7 @@ export async function verifyIdToken(token: string, projectId: string, fetcher: t
     email: String(claims.email ?? '').toLowerCase(),
     emailVerified: claims.email_verified === true,
     name: String(claims.name ?? ''),
+    anonymous: (claims.firebase as { sign_in_provider?: string } | undefined)?.sign_in_provider === 'anonymous',
   };
 }
 

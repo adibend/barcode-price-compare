@@ -77,7 +77,7 @@ require_text "במבה|מחיר בכל הרשתות|Price at every chain" "the p
 
 # 3. Lists, deals and the account menu.
 open_screen "רשימות|Lists" "עוד אין לך רשימה|No lists yet" "the empty lists screen"; shot 04-lists 2
-open_screen "מבצעים|Deals" "מבצעים בדרך|Deals are coming" "the deals screen"; shot 05-deals 2
+open_screen "מבצעים|Deals" "ירידות מחיר|Price drops|price drops" "the deals screen"; shot 05-deals 2
 open_screen "תפריט חשבון|Account menu" "גרסה|Version" "the account menu"; shot 06-account 2
 alive "visiting every tab"
 

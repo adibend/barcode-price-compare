@@ -2,13 +2,15 @@
 // (Workers static assets) and a small API under /api (web/worker/index.ts) for
 // accounts and the AI assistant. Deployed by the release and daily-prices
 // workflows into the folder `site/` that scripts/assemble-site.sh builds.
-// Secrets (FIREBASE_SERVICE_ACCOUNT, GEMINI_API_KEY, RESEND_API_KEY, ADMIN_EMAIL)
+// Secrets (FIREBASE_SERVICE_ACCOUNT, GROQ_API_KEY, GEMINI_API_KEY, RESEND_API_KEY, ADMIN_EMAIL)
 // are set from GitHub Secrets by scripts/worker-secrets.sh, never written here.
 {
   "name": "sal-chacham",
   "main": "web/worker/index.ts",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
+  // Request logs and errors: Cloudflare > Workers & Pages > sal-chacham > Logs.
+  "observability": { "enabled": true },
   "vars": { "AI_DAILY_LIMIT": "20" },
   "assets": {
     "directory": "./site",

@@ -231,3 +231,23 @@ button, input, select { font: inherit; color: inherit; }
 .composer { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 8px 0; background: var(--bg); }
 .composer input { flex: 1; min-height: 52px; border: 1.5px solid var(--line); border-radius: 14px; padding: 0 14px; font: inherit; background: var(--card); color: var(--text); }
 [dir="rtl"] .composer svg { transform: scaleX(-1); }
+
+/* brought over from Trip Flights: stale prices, install hint, reported prices, activity log */
+.stale { display: flex; gap: 8px; align-items: center; margin: 0; padding: 10px 14px; border-radius: 14px; border: 1.5px solid var(--gold); background: var(--card); color: var(--text); font-size: 15px; }
+.stale .icon { color: var(--warn); }
+.install { margin: 0; font-size: 15px; }
+.unknown { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; }
+.unknown h2 { font-size: 24px; margin: 0; }
+.seen-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 8px; }
+.seen-row select, .seen-row input, .box, .limit input { min-height: 48px; border: 1.5px solid var(--line); border-radius: 12px; padding: 0 10px; background: var(--bg); color: var(--text); min-width: 0; font-size: 16px; }
+.seen-row .btn { padding: 0 14px; font-size: 15px; min-height: 48px; }
+.box { width: 100%; padding: 12px; resize: vertical; background: var(--card); }
+.foot p { margin: 0 0 6px; }
+.limit { display: flex; align-items: center; gap: 8px; }
+.limit input { width: 72px; min-height: 40px; }
+.chips.start { justify-content: flex-start; }
+.chip.on { background: var(--gold); border-color: var(--gold); color: var(--navy); font-weight: 700; }
+.log li { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.log li:last-child { border-bottom: 0; }
+input[type='checkbox'] { width: 24px; height: 24px; accent-color: var(--sage); flex: none; }
+.menu-row { padding-block: 8px; }

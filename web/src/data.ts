@@ -15,6 +15,9 @@ export interface Meta {
   chains: Chain[];
 }
 
+/** A price that went down: [barcode, name, chain, old, new, day it was seen]. Made by data_pipeline/drops.py. */
+export type Drop = [string, string, string, number, number, string];
+
 /** [low, high, stores] */
 export type ChainPrice = [number, number, number];
 
@@ -88,6 +91,19 @@ export class PriceData {
     return this.storesFile;
   }
 
+  private dropsFile?: Promise<Drop[]>;
+
+  /** Price drops of the last week, biggest first; empty when the site has none yet. */
+  drops(): Promise<Drop[]> {
+    this.dropsFile ??= this.json<{ drops: Drop[] }>('drops.json')
+      .then((f) => f.drops)
+      .catch(() => {
+        this.dropsFile = undefined;
+        return [];
+      });
+    return this.dropsFile;
+  }
+
   async product(code: string): Promise<Product | null> {
     const barcode = normalizeBarcode(code);
     if (!barcode) return null;
@@ -115,6 +131,11 @@ export class PriceData {
     return hits;
   }
 }
+
+/** Hours since the prices were last refreshed. */
+export const ageHours = (meta: Meta, now = Date.now()): number => (now - Date.parse(meta.generated_at)) / 3_600_000;
+/** The daily job runs once a day; past this, the app says the prices are old. */
+export const STALE_HOURS = 48;
 
 export interface ChainRow {
   chain: Chain;

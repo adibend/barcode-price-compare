@@ -80,6 +80,24 @@ export class Firestore {
     return Number(body.writeResults[0]?.transformResults?.[0]?.integerValue ?? by);
   }
 
+  /** Newest documents of a collection by an ISO time field, optionally only those since a time. */
+  async newest(collection: string, field: string, limit = 200, since = ''): Promise<(Doc & { id: string })[]> {
+    const res = await this.call(`${this.root}:runQuery`, {
+      method: 'POST',
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: collection }],
+          ...(since ? { where: { fieldFilter: { field: { fieldPath: field }, op: 'GREATER_THAN_OR_EQUAL', value: { stringValue: since } } } } : {}),
+          orderBy: [{ field: { fieldPath: field }, direction: 'DESCENDING' }],
+          limit,
+        },
+      }),
+    });
+    if (!res.ok) throw new Error(`firestore query ${res.status}`);
+    const rows = (await res.json()) as { document?: { name: string; fields?: Record<string, Value> } }[];
+    return rows.flatMap((r) => (r.document ? [{ id: r.document.name.split('/').pop() as string, ...fromFields(r.document.fields) }] : []));
+  }
+
   async list(collection: string, pageSize = 300): Promise<(Doc & { id: string })[]> {
     const res = await this.call(`${this.root}/${collection}?pageSize=${pageSize}`);
     if (!res.ok) throw new Error(`firestore list ${res.status}`);

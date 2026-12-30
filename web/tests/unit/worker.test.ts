@@ -2,7 +2,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { _test, verifyIdToken } from '../../worker/auth';
 import type { Doc, Firestore } from '../../worker/firestore';
-import { cleanItems, handleApi, israelDay, type Deps, type Env } from '../../worker/index';
+import { resetLimits } from '../../worker/core';
+import { cleanItems, groundedReply, handleApi, israelDay, type Deps, type Env } from '../../worker/index';
 
 const PROJECT = 'sal-test';
 const enc = new TextEncoder();
@@ -38,6 +39,9 @@ class FakeDb {
     this.docs.set(path, { ...d, [field]: n });
     return n;
   }
+  async newest(collection: string, field: string, limit = 200) {
+    return (await this.list(collection)).sort((a, b) => String((b as Doc)[field]).localeCompare(String((a as Doc)[field]))).slice(0, limit);
+  }
   async list(collection: string) {
     return [...this.docs].filter(([k]) => k.startsWith(`${collection}/`)).map(([k, v]) => ({ id: k.split('/')[1], ...v }));
   }
@@ -46,6 +50,7 @@ class FakeDb {
 let db: FakeDb;
 let sent: { url: string; body: string }[];
 let gemini: unknown;
+let groqStatus: number;
 
 const env: Env = {
   FIREBASE_SERVICE_ACCOUNT: JSON.stringify({ project_id: PROJECT, client_email: 'x', private_key: 'x' }),
@@ -64,19 +69,20 @@ function deps(): Deps {
       if (url.includes('securetoken')) return new Response(JSON.stringify({ keys: [{ ...jwk, kid: 'k1', alg: 'RS256' }] }));
       sent.push({ url, body: String(init?.body ?? '') });
       if (url.includes('generativelanguage')) return new Response(JSON.stringify(gemini));
+      if (url.includes('api.groq.com')) return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ reply: 'מגרוק', items: [{ query: 'לחם', qty: 1 }] }) } }] }), { status: groqStatus });
       return new Response('{}');
     }) as typeof fetch,
   };
 }
 
-const call = async (path: string, tok?: string, body?: unknown) => {
+const call = async (path: string, tok?: string, body?: unknown, settings: Env = env) => {
   const res = await handleApi(
     new Request(`https://site.test${path}`, {
       method: body === undefined ? 'GET' : 'POST',
-      headers: tok ? { authorization: `Bearer ${tok}` } : {},
+      headers: { 'x-app': '1.1.0 (7) web', ...(tok ? { authorization: `Bearer ${tok}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     }),
-    env,
+    settings,
     deps(),
   );
   return { status: res.status, body: (await res.json()) as Record<string, unknown> };
@@ -92,6 +98,8 @@ beforeEach(async () => {
   jwk = await crypto.subtle.exportKey('jwk', keys.publicKey);
   db = new FakeDb();
   sent = [];
+  resetLimits();
+  groqStatus = 200;
   gemini = { candidates: [{ content: { parts: [{ text: JSON.stringify({ reply: 'הבנתי', items: [{ query: 'חלב', qty: 2 }] }) }] } }] };
 });
 
@@ -169,5 +177,98 @@ describe('worker api', () => {
   it('reports which services are configured, without secrets', async () => {
     const r = await call('/api/health');
     expect(r.body).toEqual({ ok: true, accounts: true, ai: true, mail: true });
+  });
+
+  it('uses Groq first, and Gemini when Groq is busy', async () => {
+    db.docs.set('users/u1', { status: 'approved' });
+    const t = await token({ sub: 'u1', email: 'dana@example.com' });
+    const both = { ...env, GROQ_API_KEY: 'q' };
+    expect((await call('/api/assistant', t, { message: 'לחם' }, both)).body.reply).toBe('מגרוק');
+    groqStatus = 429;
+    expect((await call('/api/assistant', t, { message: 'חלב' }, both)).body.reply).toBe('הבנתי');
+    expect(sent.filter((s) => s.url.includes('groq')).length).toBe(3); // both Groq models were tried
+  });
+
+  it('never shows a price the model made up', () => {
+    expect(groundedReply('חלב עולה ₪5')).toBe('');
+    expect(groundedReply('Milk is 5.90 there')).toBe('');
+    expect(groundedReply('הבנתי: 2 חלב 3%')).toBe('הבנתי: 2 חלב 3%');
+  });
+
+  it("the admin sets one person's daily AI limit, kept between 5 and 200", async () => {
+    const boss = await token({ sub: 'boss', email: 'boss@example.com' });
+    const dana = await token({ sub: 'u1', email: 'dana@example.com' });
+    await call('/api/me', dana);
+    expect((await call('/api/admin/users/u1', boss, { aiLimit: 1000 })).body.aiLimit).toBe(200);
+    expect((await call('/api/me', dana)).body.ai).toMatchObject({ limit: 200 });
+    expect((await call('/api/admin/users/u1', dana, { aiLimit: 100 })).status).toBe(403);
+    const { logs } = (await call('/api/admin/logs', boss)).body as { logs: { kind: string; message: string }[] };
+    expect(logs[0]).toMatchObject({ kind: 'admin', message: 'dana@example.com: AI limit 200 a day' });
+  });
+
+  const anon = (sub: string) => token({ sub, email: undefined, firebase: { sign_in_provider: 'anonymous' } });
+
+  it('signed-out visitors can log and send feedback, and nothing else', async () => {
+    const t = await anon('anon1');
+    expect((await call('/api/me', t)).body.status).toBe('anonymous');
+    expect(db.docs.has('users/anon1')).toBe(false);
+    expect((await call('/api/log', t, { kind: 'scan', message: '7290000000000: not found' })).status).toBe(200);
+    expect((await call('/api/lists', t)).status).toBe(401);
+    expect((await call('/api/assistant', t, { message: 'חלב' })).status).toBe(401);
+    expect((await call('/api/feedback', t, { text: 'מעולה <b>' })).body).toMatchObject({ ok: true, mailed: true });
+    const mail = sent.find((s) => s.url.includes('resend'))!.body;
+    expect(mail).toContain('מעולה');
+    expect(mail).not.toContain('<b>');
+    const line = [...db.docs].find(([k, v]) => k.startsWith('logs/') && v.kind === 'scan')![1];
+    expect(line).toMatchObject({ uid: 'anon1', email: 'anonymous', app: '1.1.0 (7) web' });
+  });
+
+  it('the log refuses kinds only the server writes, and floods', async () => {
+    const t = await anon('anon1');
+    expect((await call('/api/log', t, { kind: 'admin', message: 'x' })).status).toBe(400);
+    expect((await call('/api/log', undefined, { kind: 'scan', message: 'x' })).status).toBe(401);
+    let last = 200;
+    for (let i = 0; i < 41; i++) last = (await call('/api/log', t, { kind: 'scan', message: `m${i}` })).status;
+    expect(last).toBe(429);
+  });
+
+  it('only the admin reads the log', async () => {
+    const dana = await token({ sub: 'u1', email: 'dana@example.com' });
+    expect((await call('/api/admin/logs', dana)).status).toBe(403);
+  });
+
+  it('signing in keeps the signed-out history, but only of a real anonymous session', async () => {
+    const dana = await token({ sub: 'u1', email: 'dana@example.com' });
+    await call('/api/me', dana);
+    expect((await call('/api/adopt', dana, { token: await anon('anon1') })).status).toBe(200);
+    expect(db.docs.get('users/u1')?.anonUids).toBe('anon1');
+    expect((await call('/api/adopt', dana, { token: await token({ sub: 'u2', email: 'other@example.com' }) })).status).toBe(400);
+  });
+
+  it('lists follow the account and are private to it', async () => {
+    const dana = await token({ sub: 'u1', email: 'dana@example.com' });
+    await call('/api/me', dana); // waiting accounts sync too
+    const data = JSON.stringify([{ id: 'a', name: 'שבת', items: [], updated: '2026-12-30T00:00:00Z' }]);
+    expect((await call('/api/lists', dana, { data })).status).toBe(200);
+    expect((await call('/api/lists', dana)).body.data).toBe(data);
+    const other = await token({ sub: 'u2', email: 'yossi@example.com' });
+    await call('/api/me', other);
+    expect((await call('/api/lists', other)).body.data).toBe('');
+    expect((await call('/api/lists', dana, { data: 'not json' })).status).toBe(400);
+    db.docs.get('users/u1')!.status = 'blocked';
+    expect((await call('/api/lists', dana)).status).toBe(403);
+  });
+
+  it('approved shoppers report prices; everyone sees them', async () => {
+    const dana = await token({ sub: 'u1', email: 'dana@example.com' });
+    await call('/api/me', dana);
+    expect((await call('/api/reported/7290000000017', dana, { chain: 'shufersal', price: 9.9 })).status).toBe(403);
+    db.docs.get('users/u1')!.status = 'approved';
+    await call('/api/reported/7290000000017', dana, { chain: 'shufersal', price: 9.9 });
+    await call('/api/reported/7290000000017', dana, { chain: 'shufersal', price: 8.904 });
+    expect((await call('/api/reported/7290000000017', dana, { chain: '<b>', price: 1 })).status).toBe(400);
+    const { prices } = (await call('/api/reported/7290000000017')).body as { prices: object[] };
+    expect(prices).toHaveLength(1);
+    expect(prices[0]).toMatchObject({ chain: 'shufersal', price: 8.9 });
   });
 });

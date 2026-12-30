@@ -5,13 +5,38 @@ The website and the Android app always ship together with the same version.
 
 ## 1.1.0 (unreleased)
 
-- **Split the basket**: the compare screen checks whether buying at two supermarkets saves more than the cost of the extra stop (₪10 by default; you can change it). It also says when no single chain has the whole basket.
-- **GPS**: uses the nearest branch of each chain, up to 25 km away. Your location is worked out on the phone and never sent. Branch addresses come from the chains' Stores files, and the daily job places them on the map with OpenStreetMap.
-- **Accounts**: sign up with an email (or Google on the website). The admin approves or blocks each new account and gets an email for every sign-up. Scanning and comparing stay open to everyone.
-- **AI shopping assistant**, for approved accounts: write a list in your own words. The AI only turns it into products; the prices, the cheapest basket and the split come from our own data. 20 questions a day per user, counted on the server.
-- Admin screen: waiting accounts, approve or block, AI questions today.
-- Server: the Cloudflare Worker now also answers `/api/*`. Its keys are Worker secrets, copied from GitHub Secrets at release.
-- Tests: Worker API (token checks, approval, admin, quota), Firestore rules in the Firebase emulator, Playwright for sign-up, waiting for approval, the assistant, quota, admin, split and GPS, in Hebrew and English.
+**Prices**
+
+- **Fresh prices reach the app again.** The daily job was collecting prices from five chains and then failing one step before publishing, so the app stayed on Shufersal's prices from 20.12.2026. A failed warning can no longer stop the update, and a check three times a day now fails when the live prices are old or have fewer than three chains.
+- When prices are more than two days old, the app says so on every price screen.
+- **Price drops** (Deals tab): drops of the last week, your own products first. A drop counts only when every branch we check is cheaper than the cheapest one was before.
+- **Always an answer for an unknown barcode**: the product's name (from Open Food Facts), similar products that do have a price, and a place to add the price you saw. Reported prices are marked as not verified.
+
+**Baskets**
+
+- **Split the basket**: checks whether buying at two supermarkets saves more than the cost of the extra stop (₪10 by default; you can change it), and says when no single chain has the whole basket.
+- **GPS**: uses the nearest branch of each chain, up to 25 km away. Your location is worked out on the phone and never sent.
+
+**Accounts**
+
+- Sign up with an email (or Google on the website). The admin approves or blocks each new account and gets an email for every sign-up. Scanning and comparing stay open to everyone.
+- **Your lists follow your account** to every device: Android, iPhone and computer.
+- **AI shopping assistant** for approved accounts: write a list in your own words. The AI only turns it into products; prices always come from our data, and a reply with a made-up price is not shown. 20 questions a day, adjustable per person (5 to 200).
+- Optional email when a price drops on a product in your lists.
+- Feedback is sent from inside the app; no GitHub account needed.
+
+**Admin**
+
+- Activity log: scans, searches, baskets, sign-ins, errors and feedback, with the outcome. People who aren't signed in appear under an anonymous id, and their history joins their account if they sign in later.
+- Each person's app version, last visit and daily AI limit; a report to download.
+- A daily report by email, and an email for every pipeline run.
+
+**Small things**
+
+- Typing isn't interrupted when the screen refreshes. Enter opens the first match. A search with no match says what to try.
+- Android's back button goes up one screen, and leaves the app only from home.
+- Hebrew counts agree with the noun (שני מוצרים, שתי רשתות).
+- iPhone: instructions for adding the app to the Home Screen.
 
 ## 1.0.0 (2026-12-21)
 
