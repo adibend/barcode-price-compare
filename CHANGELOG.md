@@ -12,6 +12,10 @@ The website and the Android app always ship together with the same version.
 - **Price drops** (Deals tab): drops of the last week, your own products first. A drop counts only when every branch we check is cheaper than the cheapest one was before.
 - **Always an answer for an unknown barcode**: the product's name (from Open Food Facts), similar products that do have a price, and a place to add the price you saw. Reported prices are marked as not verified.
 
+**Address**
+
+- The website moves to **smart-basket-barcode.adibend.workers.dev**. The first address forwards to it, and phones with version 1.0.0 keep getting prices. Lists saved in a browser on the first address don't move to the new one; lists in the Android app stay.
+
 **Baskets**
 
 - **Split the basket**: checks whether buying at two supermarkets saves more than the cost of the extra stop (₪10 by default; you can change it), and says when no single chain has the whole basket.

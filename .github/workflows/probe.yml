@@ -20,7 +20,7 @@ jobs:
         env:
           MAX_AGE_HOURS: "48"
           MIN_CHAINS: "3"
-        run: bash scripts/check-site.sh https://sal-chacham.adibend.workers.dev/
+        run: bash scripts/check-site.sh https://smart-basket-barcode.adibend.workers.dev/
       - name: Open Food Facts
         if: always()
         run: |

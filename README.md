@@ -5,7 +5,7 @@ chain: Shufersal, Rami Levy, Yohananof, Victory, Osher Ad, Tiv Taam (Hazi Hinam
 and Carrefour when their sites answer). Build a shopping list and see which
 chain has the whole basket cheapest.
 
-- **Website:** `https://sal-chacham.<account>.workers.dev/` (a Cloudflare
+- **Website:** `https://smart-basket-barcode.<account>.workers.dev/` (a Cloudflare
   Worker serving static files; each release run prints the exact address)
 - **Android:** `<website>/download`, or `sal-chacham.apk` from the latest
   release. It installs over the earlier Price Check app.

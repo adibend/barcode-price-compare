@@ -1,0 +1,10 @@
+// The first address, sal-chacham.<account>.workers.dev: forwards to smart-basket-barcode (see
+// web/worker/old-address.ts). Deployed by the release, after the main Worker.
+{
+  "name": "sal-chacham",
+  "main": "web/worker/old-address.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "vars": { "NEW_NAME": "smart-basket-barcode" },
+  "services": [{ "binding": "MAIN", "service": "smart-basket-barcode" }]
+}

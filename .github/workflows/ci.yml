@@ -109,7 +109,7 @@ jobs:
           FAKE_AUTH: "1"   # browser tests fake the sign-in and the API
       - name: Server code bundles for Cloudflare (nothing is deployed)
         working-directory: .
-        run: mkdir -p site && npx --yes wrangler@4 deploy --dry-run
+        run: mkdir -p site && npx --yes wrangler@4 deploy --dry-run && npx --yes wrangler@4 deploy --dry-run -c wrangler.old-address.jsonc
       - name: Install Playwright's Chromium
         run: npx playwright install --with-deps chromium
       - name: Browser tests (every flow, Hebrew and English)

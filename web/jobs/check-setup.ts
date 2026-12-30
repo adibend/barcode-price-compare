@@ -8,7 +8,7 @@ import { get, googleToken, type Account } from './google';
 import { firebaseConfig } from '../scripts/firebase-config.mjs';
 
 const env = process.env;
-const SITE = 'sal-chacham.adibend.workers.dev';
+const SITE = 'smart-basket-barcode.adibend.workers.dev';
 let problems = 0;
 const say = (ok: boolean | null, what: string, fix = '') => {
   if (ok === false) problems++;

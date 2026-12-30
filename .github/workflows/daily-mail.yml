@@ -28,7 +28,7 @@ jobs:
       GMAIL_USER: ${{ secrets.GMAIL_USER }}
       GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
       USER_MAIL_LIVE: ${{ vars.USER_MAIL_LIVE || '0' }}
-      SITE_URL: https://sal-chacham.adibend.workers.dev/
+      SITE_URL: https://smart-basket-barcode.adibend.workers.dev/
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v6

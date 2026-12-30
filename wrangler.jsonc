@@ -5,11 +5,11 @@
 // Secrets (FIREBASE_SERVICE_ACCOUNT, GROQ_API_KEY, GEMINI_API_KEY, RESEND_API_KEY, ADMIN_EMAIL)
 // are set from GitHub Secrets by scripts/worker-secrets.sh, never written here.
 {
-  "name": "sal-chacham",
+  "name": "smart-basket-barcode",
   "main": "web/worker/index.ts",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
-  // Request logs and errors: Cloudflare > Workers & Pages > sal-chacham > Logs.
+  // Request logs and errors: Cloudflare > Workers & Pages > smart-basket-barcode > Logs.
   "observability": { "enabled": true },
   "vars": { "AI_DAILY_LIMIT": "20" },
   "assets": {

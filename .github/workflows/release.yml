@@ -130,6 +130,7 @@ jobs:
         run: |
           npx --yes wrangler@4 deploy
           bash scripts/worker-secrets.sh
+          npx --yes wrangler@4 deploy -c wrangler.old-address.jsonc
       - name: Publish the database rules (when Firebase is set up)
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
@@ -138,5 +139,12 @@ jobs:
       - name: Check the site answers
         if: success()
         run: bash scripts/check-site.sh "$SITE_URL" "$VERSION"
+      - name: Check that the first address still serves prices and forwards people
+        run: |
+          old=$(bash scripts/cloudflare-site.sh sal-chacham)
+          for i in 1 2 3 4 5 6; do curl -fsS "${old}version.json" | grep -q "\"$VERSION\"" && break; sleep 15; done
+          curl -fsS "${old}version.json" | grep -q "\"$VERSION\""
+          curl -fsS "${old}data/meta.json" -o /dev/null
+          curl -fsSI "$old" | grep -qi "^location: $SITE_URL"
       - name: Check the APK download link answers
         run: curl -fsSIL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/sal-chacham.apk" | grep -iE '^HTTP/.* 200'

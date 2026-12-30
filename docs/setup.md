@@ -10,9 +10,9 @@ A feature stays off until its secrets exist, so they can be added one at a time.
 Create a **new** Firebase project. Do not reuse `trip-flights`: this app closes its database to
 direct access, and those rules would lock Trip Flights' users out. The release refuses that project.
 
-1. [console.firebase.google.com](https://console.firebase.google.com) → Create a project, e.g. `sal-chacham`. Stay on the free Spark plan. Analytics isn't needed.
+1. [console.firebase.google.com](https://console.firebase.google.com) → Create a project, e.g. `smart-basket-barcode`. Stay on the free Spark plan. Analytics isn't needed.
 2. Build → **Authentication** → Get started → Sign-in method: enable **Email/Password**, **Google** and **Anonymous**.
-3. Authentication → Settings → **Authorized domains** → Add `sal-chacham.adibend.workers.dev`.
+3. Authentication → Settings → **Authorized domains** → Add `smart-basket-barcode.adibend.workers.dev`.
 4. Build → **Firestore Database** → Create database → Production mode → a location in Europe. (The release publishes the rules.)
 5. Project settings → General → Your apps → **Web** (`</>`) → register, without Firebase Hosting. Copy the `{ … }` block exactly as Firebase shows it into the secret `FIREBASE_WEB_CONFIG`.
 6. Project settings → Service accounts → **Generate new private key**. Paste the whole file into the secret `FIREBASE_SERVICE_ACCOUNT`, then delete the file.
