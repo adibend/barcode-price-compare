@@ -81,9 +81,14 @@ async function main(): Promise<void> {
   else {
     const ok = await nodemailer.createTransport({ service: 'gmail', auth: { user: env.GMAIL_USER, pass: env.GMAIL_APP_PASSWORD.replace(/\s/g, '') } }).verify().then(() => true, () => false);
     say(ok, 'Gmail sign-in', 'refused; use a 16-letter app password, not the normal password');
+    // Only reports use Gmail: the app works without it, so this warns and doesn't stop a release.
+    if (!ok) {
+      problems--;
+      console.log('::warning::Gmail refused the sign-in: no daily report or pipeline emails until GMAIL_USER and GMAIL_APP_PASSWORD are fixed');
+    }
   }
   for (const name of ['ADMIN_EMAIL', 'GROQ_API_KEY', 'RESEND_API_KEY', 'GMAIL_USER']) if (env[name] && env[name] !== env[name]?.trim()) say(false, name, 'has a space or line break at its start or end; paste it again');
-  console.log(problems ? `${problems} to fix` : 'Everything that is set works');
+  console.log(problems ? `${problems} to fix` : 'Nothing here stops a release');
   if (problems) process.exitCode = 1;
 }
 
