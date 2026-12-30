@@ -42,6 +42,9 @@ for n in re.findall(r'<node [^>]*>', xml):
     if text: print(text[:100], re.search(r'bounds="([^"]*)"', n).group(1))
 PY2
   adb logcat -d -s chromium:* Capacitor/Console:* AndroidRuntime:E | tail -20 || true
+  echo "--- app process: $(adb shell pidof "$pkg" || echo gone); why it closed, if it did:"
+  adb shell dumpsys activity exit-info "$pkg" 2>/dev/null | grep -E "reason=|description=|timestamp=" | head -12 || true
+  adb logcat -d -b main,system,crash,events | grep -E "$pkg|lowmemorykiller|am_proc_died|am_kill|am_anr|am_crash|wm_task_to_back|Fatal signal|ANR in|KEYCODE_HOME|goHome|GestureInput|input_focus" | grep -vE "chromium|Capacitor" | tail -40 | cut -c1-230 || true
 }
 wait_text() {
   # The WebView can take a while to expose its content after a cold start: look
