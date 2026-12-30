@@ -10,8 +10,8 @@ if [ "$project" = "trip-flights" ]; then
   exit 1
 fi
 if [ -n "${FIREBASE_WEB_CONFIG:-}" ]; then
-  web=$(printf '%s' "$FIREBASE_WEB_CONFIG" | python3 -c 'import json,sys; print(json.load(sys.stdin)["projectId"])' 2>/dev/null) \
-    || { echo "::error::FIREBASE_WEB_CONFIG must be JSON, with quotes around the names"; exit 1; }
+  web=$(node "$(dirname "$0")/../web/scripts/firebase-config.mjs") \
+    || { echo "::error::FIREBASE_WEB_CONFIG is incomplete: paste the whole { … } block that Firebase shows"; exit 1; }
   [ "$web" = "$project" ] || { echo "::error::FIREBASE_WEB_CONFIG and FIREBASE_SERVICE_ACCOUNT are from different Firebase projects"; exit 1; }
 fi
 echo "Firebase project: this app's own"

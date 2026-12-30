@@ -14,8 +14,7 @@ direct access, and those rules would lock Trip Flights' users out. The release r
 2. Build → **Authentication** → Get started → Sign-in method: enable **Email/Password**, **Google** and **Anonymous**.
 3. Authentication → Settings → **Authorized domains** → Add `sal-chacham.adibend.workers.dev`.
 4. Build → **Firestore Database** → Create database → Production mode → a location in Europe. (The release publishes the rules.)
-5. Project settings → General → Your apps → **Web** (`</>`) → register. Copy the config as JSON, with quotes around the names, into the secret `FIREBASE_WEB_CONFIG`:
-   `{"apiKey":"…","authDomain":"…","projectId":"…","appId":"…"}`
+5. Project settings → General → Your apps → **Web** (`</>`) → register, without Firebase Hosting. Copy the `{ … }` block exactly as Firebase shows it into the secret `FIREBASE_WEB_CONFIG`.
 6. Project settings → Service accounts → **Generate new private key**. Paste the whole file into the secret `FIREBASE_SERVICE_ACCOUNT`, then delete the file.
 
 If publishing the rules fails with "permission denied", give that service account the role

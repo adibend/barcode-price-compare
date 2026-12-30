@@ -31,6 +31,18 @@ for node in re.finditer(r'<node [^>]*>', xml):
         break
 PY
 }
+on_screen() {
+  # What was on screen when a check failed, in the job log (made-up or public data only).
+  echo "--- on screen:"
+  python3 - <<'PY2' || true
+import re
+xml = open('/tmp/ui.xml', encoding='utf-8').read()
+for n in re.findall(r'<node [^>]*>', xml):
+    text = ' / '.join(x for x in (re.search(r' text="([^"]*)"', n).group(1), re.search(r' content-desc="([^"]*)"', n).group(1)) if x)
+    if text: print(text[:100], re.search(r'bounds="([^"]*)"', n).group(1))
+PY2
+  adb logcat -d -s chromium:* Capacitor/Console:* AndroidRuntime:E | tail -20 || true
+}
 wait_text() {
   # The WebView can take a while to expose its content after a cold start: look
   # again every 3 seconds, for up to 45 seconds.
@@ -44,7 +56,7 @@ wait_text() {
 }
 tap_text() {
   local at; at=$(wait_text "$1")
-  if [ -n "$at" ]; then adb shell input tap $at; else echo "::error::Could not find '$1' on screen"; adb pull /sdcard/ui.xml "$out/ui-missing.xml" > /dev/null; exit 1; fi
+  if [ -n "$at" ]; then adb shell input tap $at; else echo "::error::Could not find '$1' on screen"; on_screen; adb exec-out screencap -p > "$out/failed.png"; exit 1; fi
 }
 open_screen() {
   # Taps $1 and waits for $2. A tap can land while the WebView is still busy
@@ -56,7 +68,7 @@ open_screen() {
   require_text "$2" "$3"
 }
 require_text() {
-  [ -n "$(wait_text "$1")" ] || { echo "::error::Expected '$1' on screen ($2)"; adb pull /sdcard/ui.xml "$out/ui-missing.xml" > /dev/null; exit 1; }
+  [ -n "$(wait_text "$1")" ] || { echo "::error::Expected '$1' on screen ($2)"; on_screen; adb exec-out screencap -p > "$out/failed.png"; exit 1; }
 }
 
 # 1. Cold start: home screen (with the first-run tour).
