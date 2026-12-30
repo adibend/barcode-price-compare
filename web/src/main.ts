@@ -78,6 +78,11 @@ function chainById(id: string): Chain | undefined {
   return meta?.chains.find((c) => c.id === id);
 }
 
+/** The chains this person compares: the big ones, and the smaller ones when they asked for them. */
+function myChains(): Chain[] {
+  return (meta?.chains ?? []).filter((c) => !c.more || store.settings.moreChains);
+}
+
 function go(hash: string): void {
   if (location.hash === hash) render();
   else location.hash = hash;
@@ -201,7 +206,8 @@ function renderHome(): void {
       return `<a class="card row" href="#/product/${r.barcode}"><span class="grow"><strong>${esc(r.name)}</strong><span class="muted small">${esc(sub)}</span></span><strong class="price good">${shekel(r.cheapest)}</strong></a>`;
     })
     .join('');
-  const chains = meta ? meta.chains.map(chainName).join(', ') : '';
+  const names = myChains().map(chainName);
+  const chains = names.length > 5 ? t('chainsAnd', { list: names.slice(0, 4).join(', '), n: names.length - 4 }) : names.join(', ');
   page(
     `<h1 class="hero-title">${t('homeTitle')}</h1>
     <button class="scan-hero" data-action="scan">
@@ -260,9 +266,12 @@ async function renderProduct(code: string): Promise<void> {
     void renderUnknown(code);
     return;
   }
-  const rows = rankChains(product, meta.chains);
+  // A product only the smaller chains sell shows them anyway: never an empty answer.
+  const mine = myChains().some((c) => product.prices[c.id]) ? myChains() : meta.chains.filter((c) => product.prices[c.id]);
+  const hidden = meta.chains.filter((c) => product.prices[c.id] && !mine.includes(c)).length;
+  const rows = rankChains(product, mine);
   const best = rows[0]?.price ? rows[0] : null;
-  const gap = spread(product);
+  const gap = spread(product, mine);
   if (best?.price) {
     store.addRecent({ barcode: product.barcode, name: product.name, cheapestChain: best.chain.id, cheapest: best.price[0], spread: gap?.amount ?? 0 });
   }
@@ -284,6 +293,7 @@ async function renderProduct(code: string): Promise<void> {
     ${gap ? `<div class="spread"><span>${t('spread')}</span><strong><bdi dir="ltr">${shekel(gap.amount)} (${gap.percent}%)</bdi></strong></div>` : ''}
     ${staleNote()}
     <ul class="stack plain" aria-label="${t('productTitle')}">${list}</ul>
+    ${hidden ? `<button class="btn dashed" data-action="more-chains">${icon('plus', 20)}${hidden === 1 ? t('moreChainHere') : t('moreChainsHere', { n: hidden })}</button>` : ''}
     <p class="muted small note">${icon('info', 16)}<span>${t('pricesFrom', { date: israeliDate(meta.generated_at) })}</span></p>
     <div class="actions"><button class="btn" data-action="scan">${icon('barcode', 20)}${t('scanAnother')}</button><button class="btn outline" data-action="add-to-list" data-code="${product.barcode}" data-name="${esc(product.name)}">${icon('plus', 20)}${t('addToList')}</button></div>`,
     { title: t('productTitle'), back: '#/', tab: 'scan' },
@@ -311,7 +321,7 @@ async function renderUnknown(code: string): Promise<void> {
       })
       .filter(Boolean)
       .join('');
-    const options = (meta?.chains ?? []).map((c) => `<option value="${esc(c.id)}">${esc(chainName(c))}</option>`).join('');
+    const options = myChains().map((c) => `<option value="${esc(c.id)}">${esc(chainName(c))}</option>`).join('');
     page(
       `<section class="unknown"><span class="empty-art">${icon('search', 56)}</span><h2>${known ? esc(known.name) : t('notFoundTitle')}</h2>
         <p class="muted">${known ? `${known.brand ? `${esc(known.brand)} · ` : ''}${t('barcode', { code: esc(code) })}<br>${t('notFoundKnown')}` : t('notFoundText', { code: esc(code) })}</p></section>
@@ -410,8 +420,8 @@ async function renderCompare(id: string): Promise<void> {
   }
   const stores = await data.stores();
   const near = stores && here ? nearestBranches(stores, here) : null;
-  const totals = compareBasket(list.items, products, meta!.chains);
-  const splitChains = near ? meta!.chains.filter((c) => (near.get(c.id)?.km ?? Infinity) <= MAX_KM) : meta!.chains;
+  const totals = compareBasket(list.items, products, myChains());
+  const splitChains = near ? myChains().filter((c) => (near.get(c.id)?.km ?? Infinity) <= MAX_KM) : myChains();
   const units = list.items.reduce((s, i) => s + i.qty, 0);
   if (totals[0]) logOnce('basket', `${units} items: cheapest ₪${totals[0].total.toFixed(2)} at ${totals[0].chain.en} (${totals[0].found} of ${units} found)`);
   const foundText = (found: number) => (found === units && units === 1 ? t('oneFound') : found === units ? t('allFound', { n: units }) : t('someFound', { found, n: units }));
@@ -484,12 +494,13 @@ async function renderDeals(): Promise<void> {
   shell(`<p class="muted" aria-busy="true">${t('loading')}</p>`);
   const [drops] = await Promise.all([data.drops(), ensureMeta().catch(() => null)]);
   if (location.hash !== wanted) return;
-  if (!drops.length) {
+  if (!meta || !drops.some((d) => myChains().some((c) => c.id === d[2]))) {
     return shell(`<div class="empty"><span class="empty-art">${icon('tag', 60)}</span><h2>${t('dealsEmptyTitle')}</h2><p class="muted">${t('dealsEmptyText')}</p><button class="btn wide" data-action="scan">${icon('barcode', 20)}${t('scanButton')}</button></div>`);
   }
   const known = new Set([...store.recent.map((x) => x.barcode), ...store.lists.flatMap((l) => l.items.map((i) => i.barcode))]);
-  const mine = drops.filter((d) => known.has(d[0]));
-  const top = drops.filter((d) => !known.has(d[0])).slice(0, 40);
+  const shown = new Set(myChains().map((c) => c.id));
+  const mine = drops.filter((d) => known.has(d[0]) && shown.has(d[2]));
+  const top = drops.filter((d) => !known.has(d[0]) && shown.has(d[2])).slice(0, 40);
   shell(`${known.size ? `<h2>${t('dealsMine')}</h2>${mine.length ? `<div class="stack">${mine.map(dropRow).join('')}</div>` : `<p class="muted">${t('dealsMineNone')}</p>`}` : ''}
     ${top.length ? `<h2>${t('dealsTop')}</h2><div class="stack">${top.map(dropRow).join('')}</div>` : ''}`);
 }
@@ -497,7 +508,7 @@ async function renderDeals(): Promise<void> {
 function renderAccount(): void {
   const theme = store.settings.theme;
   const chains = meta
-    ? meta.chains.map((c) => `<li class="row between"><span>${esc(chainName(c))}</span><span class="muted small">${t('updatedOn', { date: israeliDate(c.updated, false) })}</span></li>`).join('')
+    ? myChains().map((c) => `<li class="row between"><span>${esc(chainName(c))}</span><span class="muted small">${t('updatedOn', { date: israeliDate(c.updated, false) })}</span></li>`).join('')
     : '';
   // Without accounts there is no server mailbox: feedback opens a GitHub issue instead.
   const feedback = accountsEnabled() ? '#/feedback' : `https://github.com/adibend/barcode-price-compare/issues/new?title=${encodeURIComponent('משוב: ')}&body=${encodeURIComponent(`\n\n---\n${APP_VERSION} (${BUILD}) · ${isNative() ? 'Android' : 'Web'}`)}`;
@@ -510,6 +521,7 @@ function renderAccount(): void {
         <select data-setting="theme" aria-label="${t('theme')}">${(['system', 'light', 'dark'] as Theme[])
           .map((v) => `<option value="${v}"${theme === v ? ' selected' : ''}>${t(v === 'system' ? 'themeSystem' : v === 'light' ? 'themeLight' : 'themeDark')}</option>`)
           .join('')}</select></label>
+      ${meta?.chains.some((c) => c.more) ? `<label class="menu-row">${icon('store', 22)}<span class="grow">${t('moreChains')}<span class="muted small block">${esc(meta.chains.filter((c) => c.more).map(chainName).join(', '))}</span></span><input type="checkbox" data-setting="moreChains" ${store.settings.moreChains ? 'checked' : ''}></label>` : ''}
       <button class="menu-row" data-action="tour">${icon('map', 22)}<span class="grow">${t('tour')}</span>${icon('chevron', 18)}</button>
       <a class="menu-row" href="${feedback}"${accountsEnabled() ? '' : ' target="_blank" rel="noopener"'}>${icon('chat', 22)}<span class="grow">${t('feedback')}</span>${icon('chevron', 18)}</a>
     </nav>
@@ -662,7 +674,7 @@ function gate(): string | null {
 
 function itemRow(item: ChatItem): string {
   if (!item.product) return `<li class="ai-item"><span>${esc(item.query)}${item.qty > 1 ? ` × ${item.qty}` : ''}</span><span class="muted small">${t('aiNotFound')}</span></li>`;
-  const [best] = rankChains(item.product, meta?.chains ?? []);
+  const [best] = rankChains(item.product, myChains());
   const price = best?.price ? `${shekel(best.price[0])} ${t('aiAt', { chain: chainName(best.chain) })}` : '';
   return `<li class="ai-item"><a href="#/product/${item.product.barcode}">${esc(item.product.name)}${item.qty > 1 ? ` × ${item.qty}` : ''}</a><strong class="sage-text">${price}</strong></li>`;
 }
@@ -672,9 +684,9 @@ function basketLine(items: ChatItem[]): string {
   if (!found.length || !meta) return '';
   const products = new Map(found.map((i) => [i.product!.barcode, i.product!]));
   const basket = found.map((i) => ({ barcode: i.product!.barcode, qty: i.qty, name: i.product!.name }));
-  const [best] = compareBasket(basket, products, meta.chains);
+  const [best] = compareBasket(basket, products, myChains());
   if (!best) return '';
-  const split = splitBasket(basket, products, meta.chains, stopCost());
+  const split = splitBasket(basket, products, myChains(), stopCost());
   const splitText = split.split && split.worth && !split.forced ? t('aiSplitWorth', { net: shekel(split.net) }) : split.split ? t('aiSplitNot', { cost: shekel(stopCost()) }) : '';
   return `<p>${t('aiBasket', { chain: esc(chainName(best.chain)), total: shekel(best.total) })} ${splitText}</p>`;
 }
@@ -1062,6 +1074,10 @@ root.addEventListener('click', (event) => {
         .catch(() => toast(t('errGeneric')));
       break;
     }
+    case 'more-chains':
+      store.updateSettings({ moreChains: true });
+      render();
+      break;
     case 'install-seen':
       store.updateSettings({ installSeen: true });
       render();
@@ -1139,6 +1155,9 @@ root.addEventListener('change', (event) => {
     store.updateSettings({ lang: select.value as Lang });
     setLang(select.value as Lang);
     document.title = t('appName');
+    render();
+  } else if (select.dataset.setting === 'moreChains') {
+    store.updateSettings({ moreChains: (event.target as HTMLInputElement).checked });
     render();
   } else if (select.dataset.setting === 'alerts') {
     const box = event.target as HTMLInputElement;

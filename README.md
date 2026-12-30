@@ -1,8 +1,8 @@
 # סל חכם (Smart Basket)
 
 Scan a supermarket product's barcode and see what it costs at every big Israeli
-chain: Shufersal, Rami Levy, Yohananof, Victory, Osher Ad, Tiv Taam (Hazi Hinam
-and Carrefour when their sites answer). Build a shopping list and see which
+chain: Shufersal, Rami Levy, Yohananof, Osher Ad, Tiv Taam, Keshet Teamim, Dor Alon and 11
+smaller chains (Victory, Hazi Hinam and Carrefour when their sites answer). Build a shopping list and see which
 chain has the whole basket cheapest.
 
 - **Website:** `https://smart-basket-barcode.<account>.workers.dev/` (a Cloudflare

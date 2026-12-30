@@ -28,6 +28,8 @@ export interface Settings {
   lang: 'he' | 'en' | null;
   theme: Theme;
   tourDone: boolean;
+  /** Smaller chains are shown too. */
+  moreChains?: boolean;
   /** The "install the app" hint was dismissed. */
   installSeen?: boolean;
   /** Cost of driving to one more supermarket, in shekels. */

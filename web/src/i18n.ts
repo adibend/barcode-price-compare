@@ -226,6 +226,10 @@ const he = {
   lastSeen: 'נראה {date}',
   downloadReport: 'הורדת דוח',
   errDomain: 'הכתובת הזו עדיין לא מאושרת לכניסה עם Google. נסו עם אימייל.',
+  moreChains: 'להציג גם רשתות קטנות ומקומיות',
+  moreChainHere: 'מחיר גם אצל רשת אחת קטנה',
+  moreChainsHere: 'מחיר גם אצל {n} רשתות קטנות',
+  chainsAnd: '{list} ועוד {n} רשתות',
   pickList: 'לאיזו רשימה להוסיף?',
 };
 
@@ -453,6 +457,10 @@ const en: typeof he = {
   lastSeen: 'Seen {date}',
   downloadReport: 'Download report',
   errDomain: 'This address isn’t approved for Google sign-in yet. Use email instead.',
+  moreChains: 'Show smaller and local chains too',
+  moreChainHere: '1 more chain has a price',
+  moreChainsHere: '{n} more chains have a price',
+  chainsAnd: '{list} and {n} more chains',
   pickList: 'Add to which list?',
 };
 

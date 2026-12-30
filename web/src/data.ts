@@ -7,6 +7,8 @@ export interface Chain {
   en: string;
   updated: string;
   products: number;
+  /** A smaller chain, shown when the person asks for more chains. */
+  more?: boolean;
 }
 
 export interface Meta {
@@ -154,8 +156,10 @@ export function rankChains(product: Product, chains: Chain[]): ChainRow[] {
 }
 
 /** Difference between the cheapest and dearest chain, in shekels and percent. */
-export function spread(product: Product): { amount: number; percent: number } | null {
-  const lows = Object.values(product.prices).map((p) => p[0]);
+export function spread(product: Product, chains?: Chain[]): { amount: number; percent: number } | null {
+  const lows = Object.entries(product.prices)
+    .filter(([id]) => !chains || chains.some((c) => c.id === id))
+    .map(([, p]) => p[0]);
   if (lows.length < 2) return null;
   const min = Math.min(...lows);
   const max = Math.max(...lows);

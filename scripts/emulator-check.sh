@@ -11,6 +11,12 @@ mkdir -p "$out"
 # 4 times). An app that crashes, or fails for any other reason, fails the check at once.
 if [ "${3:-}" != once ]; then
   adb install -r "$apk"
+  # Let that restart happen before the app opens, when it does: at most 2 minutes.
+  gms=$(adb shell pidof com.google.android.gms.persistent || true)
+  for _ in $(seq 1 24); do
+    [ "$(adb shell pidof com.google.android.gms.persistent || true)" = "$gms" ] || { echo "Play services restarted"; sleep 15; break; }
+    sleep 5
+  done
   for try in 1 2 3 4; do
     if bash "$0" "$apk" "$out" once; then exit 0; fi
     if [ -z "$(adb shell pidof "$pkg")" ] && adb shell dumpsys activity exit-info "$pkg" | grep -m1 -A1 "process=$pkg " | grep -q "dying proc com.google.android.gms"; then
@@ -61,6 +67,11 @@ PY2
   adb logcat -d -s chromium:* Capacitor/Console:* AndroidRuntime:E | tail -20 || true
   echo "--- app process: $(adb shell pidof "$pkg" || echo gone); why it closed, if it did:"
   adb shell dumpsys activity exit-info "$pkg" 2>/dev/null | grep -E "reason=|description=|timestamp=" | head -12 || true
+  adb logcat -d | grep -E "Capacitor" | grep -vE "Msg: \[object" | tail -40 | cut -c1-200 || true
+  if adb shell pidof "$pkg" > /dev/null; then
+    adb shell input tap 160 602; sleep 5; adb shell uiautomator dump /sdcard/after.xml > /dev/null 2>&1 || true
+    echo "--- still answers a tap on Lists: $(adb shell cat /sdcard/after.xml | grep -cE "No lists yet|עוד אין לך רשימה" || true)"
+  fi
   adb logcat -d -b main,system,crash,events | grep -E "$pkg|lowmemorykiller|am_proc_died|am_kill|am_anr|am_crash|wm_task_to_back|Fatal signal|ANR in|KEYCODE_HOME|goHome|GestureInput|input_focus" | grep -vE "chromium|Capacitor" | tail -40 | cut -c1-230 || true
 }
 wait_text() {

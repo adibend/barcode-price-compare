@@ -8,6 +8,8 @@ The website and the Android app always ship together with the same version.
 **Prices**
 
 - **Fresh prices reach the app again.** The daily job was collecting prices from five chains and then failing one step before publishing, so the app stayed on Shufersal's prices from 20.12.2026. A failed warning can no longer stop the update, and a check three times a day now fails when the live prices are old or have fewer than three chains.
+- **13 more chains**: Keshet Teamim and Dor Alon among the main ones, and 11 smaller or local chains (Politzer, King Store, Salah Dabbah, Wolt Market and others) shown when you ask for them. Victory, Carrefour and Hazi Hinam don't answer the servers our daily job runs on, so they have no prices for now.
+- Prices are collected twice a day, so one failed run is made up for the same day. A chain that fails for 10 days leaves the app.
 - When prices are more than two days old, the app says so on every price screen.
 - **Price drops** (Deals tab): drops of the last week, your own products first. A drop counts only when every branch we check is cheaper than the cheapest one was before.
 - **Always an answer for an unknown barcode**: the product's name (from Open Food Facts), similar products that do have a price, and a place to add the price you saw. Reported prices are marked as not verified.

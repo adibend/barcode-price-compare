@@ -34,11 +34,35 @@ CHAINS = {
     "TIV_TAAM": "טיב טעם Tiv Taam",
     "HAZI_HINAM": "חצי חינם Hazi Hinam",
     "YAYNO_BITAN_AND_CARREFOUR": "קרפור Carrefour",
+    "KESHET": "קשת טעמים Keshet Teamim",
+    "DOR_ALON": "דור אלון Dor Alon",
+    # Smaller or local chains, checked on 30.12.2026 to answer GitHub's servers with today's prices.
+    "POLIZER": "פוליצר Politzer",
+    "SALACH_DABACH": "סאלח דבאח Salah Dabbah",
+    "KING_STORE": "קינג סטור King Store",
+    "MAAYAN_2000": "מעיין אלפיים Maayan 2000",
+    "SHEFA_BARCART_ASHEM": "שפע ברכת השם Shefa Birkat Hashem",
+    "SHUK_AHIR": "שוק העיר Shuk Hair",
+    "ZOL_VEBEGADOL": "זול ובגדול Zol Vebegadol",
+    "BAREKET": "עוף והודו ברקת Bareket",
+    "SUPER_SAPIR": "סופר ספיר Super Sapir",
+    "GOOD_PHARM": "גוד פארם Good Pharm",
+    "WOLT": "וולט מרקט Wolt Market",
 }
+# Shown in the app only when the person asks for more chains, so a price from a chain with a few
+# branches far away doesn't lead by default.
+MORE_CHAINS = {"POLIZER", "SALACH_DABACH", "KING_STORE", "MAAYAN_2000", "SHEFA_BARCART_ASHEM", "SHUK_AHIR",
+               "ZOL_VEBEGADOL", "BAREKET", "SUPER_SAPIR", "GOOD_PHARM", "WOLT"}
+# A chain that keeps failing leaves the app after this long: its prices are no longer worth showing.
+MAX_AGE_DAYS = 10
 
 
 # Short ids the app uses, where they differ from the scraper name.
 CHAIN_IDS = {"VICTORY_NEW_SOURCE": "victory", "YAYNO_BITAN_AND_CARREFOUR": "carrefour"}
+
+
+def too_old(when: str, now: dt.datetime) -> bool:
+    return not when or now - dt.datetime.fromisoformat(when) > dt.timedelta(days=MAX_AGE_DAYS)
 
 
 def chain_id_of(name: str) -> str:
@@ -141,7 +165,8 @@ def main(argv=None, scrape=scrape_chain) -> int:
             summary.append(f"{name}: {files} files, {items} items (fresh)")
             continue
         failed.append(name)
-        kept = index.copy_chain_from(previous, chain_id) if previous else 0
+        old = previous_dates.get(chain_id, "")
+        kept = index.copy_chain_from(previous, chain_id) if previous and not too_old(old, dt.datetime.fromisoformat(today)) else 0
         if kept:
             dates[chain_id] = previous_dates.get(chain_id, "")
             summary.append(f"{name}: FAILED today, kept {kept} products from {dates[chain_id] or 'last run'}")

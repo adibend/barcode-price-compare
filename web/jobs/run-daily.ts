@@ -53,9 +53,16 @@ async function main(): Promise<void> {
 
   const post = nodemailer.createTransport({ service: 'gmail', auth: { user: admin, pass: env.GMAIL_APP_PASSWORD?.replace(/\s/g, '') } });
   const from = `"סל חכם" <${admin}>`;
+  const day = now.toISOString().slice(0, 10);
+  const mark = `admin report ${day}`;
   const report = adminReport(people, logs, new Date(now.getTime() - 86_400_000).toISOString());
+  // The prices are refreshed twice a day; the report goes out once.
+  if (logs.some((l) => l.uid === 'daily-job' && l.message === mark)) say('Report already sent today');
+  else {
   await post.sendMail({ from, to: admin, subject: `Sal Chacham: activity, last 24 hours (${Object.values(report.counts).reduce((a, b) => a + b, 0) ? 'details inside' : 'quiet day'})`, html: report.html });
   say(`Report sent to the admin: ${Object.entries(report.counts).map(([k, n]) => `${k} ${n}`).join(', ')}`);
+    await db.create(`logs/${now.toISOString().replace(/\D/g, '')}-report`, { time: now.toISOString(), uid: 'daily-job', email: 'daily job', app: 'daily job', kind: 'alert', message: mark });
+  }
 
   const mails: Mail[] = [...dropMails(people, lists, drops, chains, logs, now, site), ...rescueMails(people, logs, priced, site)];
   let sent = 0;

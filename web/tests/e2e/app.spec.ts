@@ -275,3 +275,19 @@ test('fonts come with the app, never from Google', async ({ page }) => {
   expect(await page.evaluate(() => [...document.fonts].some((f) => f.family.includes('Rubik') && f.status === 'loaded'))).toBe(true);
   expect(outside).toEqual([]);
 });
+
+test('smaller chains are offered, not mixed in', async ({ page }) => {
+  await open(page, '#/product/7290000066325');
+  const rows = page.getByRole('list', { name: pick('מחיר בכל הרשתות', 'Price at every chain') }).getByRole('listitem');
+  await expect(rows).toHaveCount(4);
+  await expect(rows.first()).toContainText('₪4.00');
+  await page.getByRole('button', { name: pick('מחיר גם אצל רשת אחת קטנה', '1 more chain has a price') }).click();
+  await expect(rows).toHaveCount(5);
+  await expect(rows.first()).toContainText(pick('פוליצר', 'Politzer'));
+  await page.goto('./#/account');
+  const box = page.getByRole('checkbox', { name: new RegExp(pick('רשתות קטנות', 'smaller and local chains')) });
+  await expect(box).toBeChecked();
+  await box.uncheck();
+  await page.goto('./#/product/7290000066325');
+  await expect(rows).toHaveCount(4);
+});

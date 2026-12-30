@@ -14,7 +14,10 @@ import json
 import sys
 from pathlib import Path
 
+from fetch_prices import MORE_CHAINS, chain_id_of
 from price_index import PriceIndex
+
+MORE = {chain_id_of(name) for name in MORE_CHAINS}
 
 SHARDS = 100
 
@@ -37,7 +40,7 @@ def export(index: PriceIndex, generated_at: str, dates: dict, out: Path) -> dict
     for cid, display in sorted(index.chain_names.items()):
         he, en = split_name(display)
         chains.append({"id": cid, "he": he, "en": en, "updated": dates.get(cid, generated_at),
-                       "products": index.chain_item_count(cid)})
+                       "products": index.chain_item_count(cid), **({"more": True} if cid in MORE else {})})
     shards = {f"{i:02d}": {} for i in range(SHARDS)}
     names = []
     for barcode, product in index.products.items():
@@ -45,7 +48,8 @@ def export(index: PriceIndex, generated_at: str, dates: dict, out: Path) -> dict
             product.name, product.manufacturer,
             {cid: [p.low, p.high, p.stores] for cid, p in sorted(product.chains.items())},
         ]
-        if product.name:
+        # Search by name leaves out products only one small chain sells: the file stays quick to load.
+        if product.name and (len(product.chains) > 1 or not MORE.issuperset(product.chains)):
             names.append([barcode, product.name])
     for key, data in shards.items():
         (out / "p" / f"{key}.json").write_text(

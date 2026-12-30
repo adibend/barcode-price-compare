@@ -5,7 +5,10 @@ name: Daily prices
 # The website itself only changes with a release (release.yml).
 on:
   schedule:
-    - cron: "0 4 * * *"   # 06:00 or 07:00 Israel time
+    # Twice a day: a failed or late run is made up for the same day. Not on the hour, when GitHub is
+    # busiest and scheduled runs start hours late.
+    - cron: "23 1 * * *"    # about 03:30 or 04:30 in Israel
+    - cron: "23 11 * * *"   # about 13:30 or 14:30 in Israel
   workflow_dispatch:
 
 permissions:
@@ -19,7 +22,7 @@ concurrency:
 jobs:
   prices:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 170
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -46,7 +49,7 @@ jobs:
         run: |
           python fetch_prices.py --out ../prices.tsv.gz --dates-out ../chain_dates.json \
             --previous ../previous/prices.tsv.gz --previous-dates ../previous/chain_dates.json \
-            --stores-per-chain 6 | tee ../fetch-summary.txt
+            --stores-per-chain 6 --attempts 2 | tee ../fetch-summary.txt
       - name: Find branch locations (for splitting a basket)
         continue-on-error: true
         working-directory: data_pipeline
@@ -74,7 +77,7 @@ jobs:
           import json, datetime as dt
           dates = json.load(open("chain_dates.json"))
           now = dt.datetime.now(dt.timezone.utc)
-          for chain in ["shufersal", "rami_levy", "yohananof", "victory"]:
+          for chain in ["shufersal", "rami_levy", "yohananof", "osher_ad", "tiv_taam"]:
               when = dates.get(chain)
               if not when:
                   print(f"- {chain}: no prices at all")

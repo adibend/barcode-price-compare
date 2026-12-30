@@ -193,7 +193,7 @@ test('price-drop emails are switched on from the account screen', async ({ page 
   await mockApi(page, api);
   await asUser(page);
   await open(page, '#/account');
-  await page.getByRole('checkbox').check();
+  await page.getByRole('checkbox', { name: new RegExp(pick('כשיורד מחיר', 'price in my lists drops')) }).check();
   await expect.poll(() => api.calls.find((c) => c.path === 'alerts')?.body).toEqual({ on: true });
   await shot(page, '17-account');
 });
