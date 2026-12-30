@@ -67,7 +67,7 @@ button, input, select { font: inherit; color: inherit; }
 .update span { flex: 1; }
 .link { border: 0; background: none; font-weight: 700; text-decoration: underline; min-height: 44px; cursor: pointer; }
 
-.tabs { position: sticky; bottom: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--card); border-top: 1px solid var(--line); padding: 6px 8px calc(10px + env(safe-area-inset-bottom)); }
+.tabs { position: fixed; inset-inline: 0; bottom: 0; z-index: 5; max-width: 560px; margin: 0 auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--card); border-top: 1px solid var(--line); padding: 6px 8px calc(10px + env(safe-area-inset-bottom)); }
 .tab { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 56px; justify-content: center; color: var(--muted); font-size: 14px; }
 .tab .pill { border-radius: 16px; padding: 4px 18px; display: flex; }
 .tab.on { color: var(--text); font-weight: 700; }
@@ -251,3 +251,7 @@ button, input, select { font: inherit; color: inherit; }
 .log li:last-child { border-bottom: 0; }
 input[type='checkbox'] { width: 24px; height: 24px; accent-color: var(--sage); flex: none; }
 .menu-row { padding-block: 8px; }
+.screen:has(> .tabs) { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+.composer { bottom: calc(84px + env(safe-area-inset-bottom)); }
+#toast { z-index: 20; }
+html { scroll-padding-bottom: calc(92px + env(safe-area-inset-bottom)); }

@@ -56,7 +56,10 @@ wait_text() {
 }
 tap_text() {
   local at; at=$(wait_text "$1")
-  if [ -n "$at" ]; then adb shell input tap $at; else echo "::error::Could not find '$1' on screen"; on_screen; adb exec-out screencap -p > "$out/failed.png"; exit 1; fi
+  if [ -n "$at" ]; then
+    echo "tap '$1' at $at (page: $(grep -oE '<node [^>]*class="android.webkit.WebView"[^>]*' /tmp/ui.xml | grep -oE 'bounds="[^"]*"' | tail -1))"
+    adb shell input tap $at
+  else echo "::error::Could not find '$1' on screen"; on_screen; adb exec-out screencap -p > "$out/failed.png"; exit 1; fi
 }
 open_screen() {
   # Taps $1 and waits for $2. A tap can land while the WebView is still busy
@@ -88,9 +91,12 @@ alive "opening a product"
 require_text "במבה|מחיר בכל הרשתות|Price at every chain" "the product screen"
 
 # 3. Lists, deals and the account menu.
-open_screen "רשימות|Lists" "עוד אין לך רשימה|No lists yet" "the empty lists screen"; shot 04-lists 2
-open_screen "מבצעים|Deals" "ירידות מחיר|Price drops|price drops" "the deals screen"; shot 05-deals 2
-open_screen "תפריט חשבון|Account menu" "גרסה|Version" "the account menu"; shot 06-account 2
+# Six rounds: a tab bar that moves or hides under Android's own bar shows up as a missed tap.
+for round in 1 2 3 4 5 6; do
+  open_screen "רשימות|Lists" "עוד אין לך רשימה|No lists yet" "the empty lists screen"; [ $round -gt 1 ] || shot 04-lists 2
+  open_screen "מבצעים|Deals" "ירידות מחיר|Price drops|price drops" "the deals screen"; [ $round -gt 1 ] || shot 05-deals 2
+  open_screen "תפריט חשבון|Account menu" "גרסה|Version" "the account menu"; [ $round -gt 1 ] || shot 06-account 2
+done
 alive "visiting every tab"
 
 # 4. The scanner button opens Google's code scanner (or offers to install it).
