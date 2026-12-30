@@ -17,6 +17,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -98,6 +99,11 @@ def price_files(folder: Path):
             yield path
 
 
+def branch_of(filename: str) -> str:
+    """The file's chain and branch, without its time: PriceFull729...-001-066-20261230-155916.xml."""
+    return re.sub(r"-\d{8}-?\d{4,6}$", "", filename.split(".")[0])
+
+
 def collect_chain(index: PriceIndex, name: str, folder: Path, args, scrape=scrape_chain) -> tuple:
     """Download (with retries) and index one chain. Returns (files, items)."""
     attempts = 0 if args.skip_download else args.attempts
@@ -127,6 +133,7 @@ def main(argv=None, scrape=scrape_chain) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", required=True)
     parser.add_argument("--dates-out", default="chain_dates.json")
+    parser.add_argument("--stores-out", help="Which branches each chain's prices came from today")
     parser.add_argument("--previous", help="Last published prices.tsv.gz")
     parser.add_argument("--previous-dates", help="Last published chain_dates.json")
     parser.add_argument("--work-dir", default="dumps")
@@ -153,6 +160,7 @@ def main(argv=None, scrape=scrape_chain) -> int:
     index = PriceIndex()
     work = Path(args.work_dir)
     dates = {}
+    branches = {}
     summary = []
     failed = []
     for name in [c.strip() for c in args.chains.split(",") if c.strip()]:
@@ -162,6 +170,7 @@ def main(argv=None, scrape=scrape_chain) -> int:
         files, items = collect_chain(index, name, folder, args, scrape)
         if items:
             dates[chain_id] = today
+            branches[chain_id] = sorted({branch_of(p.name) for p in price_files(folder)})
             summary.append(f"{name}: {files} files, {items} items (fresh)")
             continue
         failed.append(name)
@@ -183,6 +192,8 @@ def main(argv=None, scrape=scrape_chain) -> int:
     index.write_gzip(args.out, today)
     with open(args.dates_out, "w", encoding="utf-8") as handle:
         json.dump(dates, handle, ensure_ascii=False, indent=1)
+    if args.stores_out:
+        Path(args.stores_out).write_text(json.dumps(branches, indent=1), encoding="utf-8")
     print(f"Wrote {args.out} ({os.path.getsize(args.out)} bytes)")
     return 0
 

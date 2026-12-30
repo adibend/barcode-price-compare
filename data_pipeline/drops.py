@@ -5,13 +5,13 @@ Compares today's index with the previous one and writes drops.json:
     {"generated_at": "...", "drops": [[barcode, name, chain, old, new, date], ...]}
 
 The daily job samples a few branches of each chain, and not always the same
-ones, so a cheaper branch showing up must not look like a price drop. A drop
-counts only when the HIGHEST price seen today is below the LOWEST seen before,
-and only for a chain that was really refreshed. Drops stay for a week, unless
+ones, so a cheaper branch showing up must not look like a price drop. A chain is
+compared only when both runs read exactly the same branches, and a drop counts
+only when the HIGHEST price seen today is below the LOWEST seen before. Drops stay for a week, unless
 the price went back up.
 
 Usage: python drops.py --prices new.tsv.gz --dates new.json \
-         --previous old.tsv.gz --previous-dates old.json --previous-drops drops.json --out drops.json
+         --stores new-stores.json --previous-stores old-stores.json --previous old.tsv.gz --previous-dates old.json --previous-drops drops.json --out drops.json
 """
 from __future__ import annotations
 
@@ -30,8 +30,10 @@ KEEP_DAYS = 7
 MAX_DROPS = 2000
 
 
-def find_drops(new: PriceIndex, old: PriceIndex, new_dates: dict, old_dates: dict) -> list[list]:
-    fresh = {c for c, when in new_dates.items() if when and old_dates.get(c) and when > old_dates[c]}
+def find_drops(new: PriceIndex, old: PriceIndex, new_dates: dict, old_dates: dict,
+               new_stores: dict, old_stores: dict) -> list[list]:
+    fresh = {c for c, when in new_dates.items() if when and old_dates.get(c) and when > old_dates[c]
+             and new_stores.get(c) and new_stores[c] == old_stores.get(c)}
     drops = []
     for barcode, product in new.products.items():
         before = old.products.get(barcode)
@@ -70,14 +72,15 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
     for name in ("--prices", "--dates", "--out"):
         parser.add_argument(name, required=True)
-    for name in ("--previous", "--previous-dates", "--previous-drops"):
+    for name in ("--stores", "--previous", "--previous-dates", "--previous-stores", "--previous-drops"):
         parser.add_argument(name)
     args = parser.parse_args(argv)
     now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
     new = PriceIndex.read_gzip(args.prices)
     today = []
     if args.previous and Path(args.previous).exists():
-        today = find_drops(new, PriceIndex.read_gzip(args.previous), read_json(args.dates, {}), read_json(args.previous_dates, {}))
+        today = find_drops(new, PriceIndex.read_gzip(args.previous), read_json(args.dates, {}), read_json(args.previous_dates, {}),
+                           read_json(args.stores, {}), read_json(args.previous_stores, {}))
     drops = merge(today, read_json(args.previous_drops, {}).get("drops", []), new, now)
     Path(args.out).write_text(json.dumps({"generated_at": now.isoformat(), "drops": drops}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"Price drops: {len(today)} new, {len(drops)} shown")

@@ -3,7 +3,7 @@
 Releases are made by a commit on `main` whose message starts with `Release vX.Y.Z`.
 The website and the Android app always ship together with the same version.
 
-## 1.1.0 (unreleased)
+## 1.1.0 (2026-12-30)
 
 **Prices**
 
@@ -11,7 +11,7 @@ The website and the Android app always ship together with the same version.
 - **13 more chains**: Keshet Teamim and Dor Alon among the main ones, and 11 smaller or local chains (Politzer, King Store, Salah Dabbah, Wolt Market and others) shown when you ask for them. Victory, Carrefour and Hazi Hinam don't answer the servers our daily job runs on, so they have no prices for now.
 - Prices are collected twice a day, so one failed run is made up for the same day. A chain that fails for 10 days leaves the app.
 - When prices are more than two days old, the app says so on every price screen.
-- **Price drops** (Deals tab): drops of the last week, your own products first. A drop counts only when every branch we check is cheaper than the cheapest one was before.
+- **Price drops** (Deals tab): drops of the last week, your own products first. A drop counts only when the same branches are compared and all of them are cheaper than the cheapest one was before, so the list starts empty and fills over the first days.
 - **Always an answer for an unknown barcode**: the product's name (from Open Food Facts), similar products that do have a price, and a place to add the price you saw. Reported prices are marked as not verified.
 
 **Address**

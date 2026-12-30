@@ -40,14 +40,14 @@ jobs:
         run: |
           mkdir -p previous
           gh release download prices --repo "$GITHUB_REPOSITORY" --dir previous \
-            --pattern prices.tsv.gz --pattern chain_dates.json --pattern stores.json --pattern geo-cache.json --pattern drops.json \
+            --pattern prices.tsv.gz --pattern chain_dates.json --pattern stores.json --pattern geo-cache.json --pattern drops.json --pattern chain_stores.json \
           || gh release download latest --repo "$GITHUB_REPOSITORY" --dir previous --pattern prices.tsv.gz \
           || echo "No earlier prices"
           ls -la previous
       - name: Download today's prices
         working-directory: data_pipeline
         run: |
-          python fetch_prices.py --out ../prices.tsv.gz --dates-out ../chain_dates.json \
+          python fetch_prices.py --out ../prices.tsv.gz --dates-out ../chain_dates.json --stores-out ../chain_stores.json \
             --previous ../previous/prices.tsv.gz --previous-dates ../previous/chain_dates.json \
             --stores-per-chain 6 --attempts 2 | tee ../fetch-summary.txt
       - name: Find branch locations (for splitting a basket)
@@ -61,14 +61,15 @@ jobs:
         working-directory: data_pipeline
         run: |
           python drops.py --prices ../prices.tsv.gz --dates ../chain_dates.json --out ../drops.json \
-            --previous ../previous/prices.tsv.gz --previous-dates ../previous/chain_dates.json --previous-drops ../previous/drops.json
+            --previous ../previous/prices.tsv.gz --previous-dates ../previous/chain_dates.json --previous-drops ../previous/drops.json \
+            --stores ../chain_stores.json --previous-stores ../previous/chain_stores.json
       - name: Publish the prices
         run: |
           if ! gh release view prices --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release create prices --prerelease --title "Daily prices" \
               --notes "Price data refreshed every morning. Not an app release." --repo "$GITHUB_REPOSITORY"
           fi
-          extra=$(ls stores.json geo-cache.json drops.json 2>/dev/null || true)
+          extra=$(ls stores.json geo-cache.json drops.json chain_stores.json 2>/dev/null || true)
           gh release upload prices prices.tsv.gz chain_dates.json $extra --clobber --repo "$GITHUB_REPOSITORY"
       - name: Warn when a pilot chain has stale prices
         continue-on-error: true   # a warning must never stop the site update

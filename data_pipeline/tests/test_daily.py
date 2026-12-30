@@ -81,6 +81,11 @@ class DailyRunTest(unittest.TestCase):
             _, out2, _ = self.run_main(day2, {"SHUFERSAL": ("7290000066318", "7.20")}, out1, dates1)
             self.assertEqual(["shufersal"], list(PriceIndex.read_gzip(out2).chain_names))
 
+    def test_branch_name_ignores_the_time(self):
+        for name in ("PriceFull7290875100001-001-066-20261230-155916.xml", "PriceFull7290875100001-001-066-20261229-010203.xml.gz",
+                     "PriceFull7290875100001-001-066-202612300054.xml"):
+            self.assertEqual("PriceFull7290875100001-001-066", fetch_prices.branch_of(name))
+
     def test_retries_a_chain_before_giving_up(self):
         calls = []
 

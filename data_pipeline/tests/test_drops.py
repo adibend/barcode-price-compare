@@ -24,14 +24,19 @@ def index(**prices):
 
 
 class DropsTest(unittest.TestCase):
-    def find(self, old, new, old_date=DAY1):
-        return drops.find_drops(index(shufersal=new), index(shufersal=old), {"shufersal": DAY2}, {"shufersal": old_date})
+    def find(self, old, new, old_date=DAY1, old_stores=("a", "b")):
+        return drops.find_drops(index(shufersal=new), index(shufersal=old), {"shufersal": DAY2}, {"shufersal": old_date},
+                                {"shufersal": ["a", "b"]}, {"shufersal": list(old_stores)})
 
     def test_a_real_drop_at_every_branch(self):
         self.assertEqual([["7290000066325", "במבה", "shufersal", 10.0, 7.5, DAY2]], self.find((10.0, 11.0), (7.0, 7.5)))
 
     def test_a_cheaper_branch_in_the_sample_is_not_a_drop(self):
         self.assertEqual([], self.find((10.0, 11.0), (7.0, 10.5)))
+
+    def test_other_branches_today_are_not_compared(self):
+        self.assertEqual([], self.find((10.0, 11.0), (7.0, 7.5), old_stores=("a", "c")))
+        self.assertEqual([], self.find((10.0, 11.0), (7.0, 7.5), old_stores=()))
 
     def test_tiny_changes_and_data_errors_are_ignored(self):
         self.assertEqual([], self.find((10.0, 10.0), (9.7, 9.7)))
