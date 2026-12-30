@@ -1,3 +1,7 @@
+// Fonts ship with the app. Google's font service runs inside Play services on Android, and Android
+// closes every app that is using it when Play services restarts.
+import '@fontsource-variable/rubik';
+import '@fontsource-variable/fredoka';
 import './styles.css';
 import { App as CapApp } from '@capacitor/app';
 import { splitBasket, type SplitResult } from './split';

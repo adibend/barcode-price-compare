@@ -266,3 +266,12 @@ test.describe('on an iPhone', () => {
     await expect(page.getByText(pick('להתקנה באייפון', 'To install on iPhone'))).toBeHidden();
   });
 });
+
+test('fonts come with the app, never from Google', async ({ page }) => {
+  const outside: string[] = [];
+  page.on('request', (r) => /google|gstatic/.test(new URL(r.url()).hostname) && outside.push(r.url()));
+  await open(page);
+  await page.evaluate(() => document.fonts.ready);
+  expect(await page.evaluate(() => [...document.fonts].some((f) => f.family.includes('Rubik') && f.status === 'loaded'))).toBe(true);
+  expect(outside).toEqual([]);
+});

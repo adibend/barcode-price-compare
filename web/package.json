@@ -19,6 +19,8 @@
     "@capacitor/android": "9.2.0",
     "@capacitor/app": "9.0.2",
     "@capacitor/core": "9.2.0",
+    "@fontsource-variable/fredoka": "^6.0.0",
+    "@fontsource-variable/rubik": "^6.0.0",
     "barcode-detector": "3.2.6",
     "firebase": "^13.5.1",
     "zxing-wasm": "^3.1.9"
