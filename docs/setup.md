@@ -17,9 +17,6 @@ direct access, and those rules would lock Trip Flights' users out. The release r
 5. Project settings → General → Your apps → **Web** (`</>`) → register, without Firebase Hosting. Copy the `{ … }` block exactly as Firebase shows it into the secret `FIREBASE_WEB_CONFIG`.
 6. Project settings → Service accounts → **Generate new private key**. Paste the whole file into the secret `FIREBASE_SERVICE_ACCOUNT`, then delete the file.
 
-If publishing the rules fails with "permission denied", give that service account the role
-**Firebase Rules Admin** in Google Cloud → IAM.
-
 ## 2. Secrets
 
 | Secret | For | Where from |

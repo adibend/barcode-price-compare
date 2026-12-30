@@ -51,7 +51,7 @@ async function main(): Promise<void> {
   const lists = new Map<string, string>();
   for (const p of people.filter((x) => x.alerts && x.status === 'approved')) lists.set(p.id, String((await db.get(`lists/${p.id}`))?.data ?? ''));
 
-  const post = nodemailer.createTransport({ service: 'gmail', auth: { user: admin, pass: env.GMAIL_APP_PASSWORD } });
+  const post = nodemailer.createTransport({ service: 'gmail', auth: { user: admin, pass: env.GMAIL_APP_PASSWORD?.replace(/\s/g, '') } });
   const from = `"סל חכם" <${admin}>`;
   const report = adminReport(people, logs, new Date(now.getTime() - 86_400_000).toISOString());
   await post.sendMail({ from, to: admin, subject: `Sal Chacham: activity, last 24 hours (${Object.values(report.counts).reduce((a, b) => a + b, 0) ? 'details inside' : 'quiet day'})`, html: report.html });

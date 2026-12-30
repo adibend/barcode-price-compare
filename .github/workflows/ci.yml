@@ -54,20 +54,6 @@ jobs:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
         run: npm ci --no-audit --no-fund > /dev/null && npx tsx jobs/check-setup.ts
-      - name: May this key publish the database rules? (dry run, nothing is published)
-        if: always()
-        working-directory: firebase
-        env:
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        run: |
-          [ -n "$FIREBASE_SERVICE_ACCOUNT" ] || { echo "No Firebase yet"; exit 0; }
-          bash ../scripts/check-firebase-project.sh
-          key="$RUNNER_TEMP/firebase-sa.json"
-          trap 'rm -f "$key"' EXIT
-          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$key"
-          project=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["project_id"])' "$key")
-          npm ci --no-audit --no-fund > /dev/null
-          GOOGLE_APPLICATION_CREDENTIALS="$key" npx firebase deploy --only firestore:rules --project "$project" --non-interactive --dry-run
 
   pipeline:
     name: Data pipeline tests

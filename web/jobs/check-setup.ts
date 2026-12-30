@@ -2,9 +2,9 @@
  * Do the keys in GitHub Secrets really work? Asks each service one harmless question (nothing is sent
  * or changed) and prints OK or what to fix. This log is public: never a value, an address or a reply.
  */
-import { createSign } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 import nodemailer from 'nodemailer';
+import { get, googleToken, type Account } from './google';
 import { firebaseConfig } from '../scripts/firebase-config.mjs';
 
 const env = process.env;
@@ -16,17 +16,6 @@ const say = (ok: boolean | null, what: string, fix = '') => {
   console.log(line);
   if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${line}\n\n`);
 };
-const get = (url: string, token?: string, init: RequestInit = {}) =>
-  fetch(url, { ...init, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' }, signal: AbortSignal.timeout(20_000) }).catch(() => new Response(null, { status: 503 }));
-
-async function googleToken(sa: { client_email: string; private_key: string }): Promise<string | null> {
-  const part = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  const now = Math.floor(Date.now() / 1000);
-  const unsigned = `${part({ alg: 'RS256', typ: 'JWT' })}.${part({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/cloud-platform', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 600 })}`;
-  const signature = createSign('RSA-SHA256').update(unsigned).sign(sa.private_key, 'base64url');
-  const res = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${unsigned}.${signature}` }) });
-  return res.ok ? ((await res.json()) as { access_token: string }).access_token : null;
-}
 
 async function firebase(): Promise<void> {
   let web: { projectId?: string; apiKey?: string } = {};
@@ -37,10 +26,10 @@ async function firebase(): Promise<void> {
     say(false, 'FIREBASE_WEB_CONFIG', 'paste the whole { … } block that Firebase shows');
   }
   if (!env.FIREBASE_SERVICE_ACCOUNT) return say(null, 'FIREBASE_SERVICE_ACCOUNT', 'not set');
-  let sa: { client_email: string; private_key: string; project_id: string };
-  let token: string | null = null;
+  let sa: Account;
+  let token: string | null;
   try {
-    sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT) as typeof sa;
+    sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT) as Account;
     token = await googleToken(sa);
   } catch {
     return say(false, 'FIREBASE_SERVICE_ACCOUNT', 'not a complete key file; paste the whole downloaded .json file');
@@ -53,6 +42,9 @@ async function firebase(): Promise<void> {
 
   const db = await get(`https://firestore.googleapis.com/v1/projects/${id}/databases/(default)/documents/users?pageSize=1`, token);
   say(db.ok, 'Firestore database', db.status === 404 || db.status === 403 ? `create it in Firebase > Firestore Database, named (default) (HTTP ${db.status})` : `HTTP ${db.status}`);
+
+  const rules = await get(`https://firebaserules.googleapis.com/v1/projects/${id}/rulesets?pageSize=1`, token);
+  if (db.ok || rules.ok) say(rules.ok, 'Access to the database rules', `HTTP ${rules.status}`);
 
   const res = await get(`https://identitytoolkit.googleapis.com/admin/v2/projects/${id}/config`, token);
   if (!res.ok) return say(false, 'Authentication', `open Firebase > Authentication and click Get started (HTTP ${res.status})`);
@@ -87,7 +79,7 @@ async function main(): Promise<void> {
 
   if (!env.GMAIL_USER || !env.GMAIL_APP_PASSWORD) say(null, 'GMAIL_USER and GMAIL_APP_PASSWORD', 'not both set');
   else {
-    const ok = await nodemailer.createTransport({ service: 'gmail', auth: { user: env.GMAIL_USER, pass: env.GMAIL_APP_PASSWORD } }).verify().then(() => true, () => false);
+    const ok = await nodemailer.createTransport({ service: 'gmail', auth: { user: env.GMAIL_USER, pass: env.GMAIL_APP_PASSWORD.replace(/\s/g, '') } }).verify().then(() => true, () => false);
     say(ok, 'Gmail sign-in', 'refused; use a 16-letter app password, not the normal password');
   }
   for (const name of ['ADMIN_EMAIL', 'GROQ_API_KEY', 'RESEND_API_KEY', 'GMAIL_USER']) if (env[name] && env[name] !== env[name]?.trim()) say(false, name, 'has a space or line break at its start or end; paste it again');

@@ -130,18 +130,11 @@ jobs:
         run: |
           npx --yes wrangler@4 deploy
           bash scripts/worker-secrets.sh
-      - name: Deploy the Firestore rules (when Firebase is set up)
+      - name: Publish the database rules (when Firebase is set up)
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        working-directory: firebase
-        run: |
-          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then echo "No Firebase yet; skipping."; exit 0; fi
-          key="$RUNNER_TEMP/firebase-sa.json"
-          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$key"
-          project=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["project_id"])' "$key")
-          npm ci --no-audit --no-fund
-          GOOGLE_APPLICATION_CREDENTIALS="$key" npx firebase deploy --only firestore:rules --project "$project" --non-interactive
-          rm -f "$key"
+        working-directory: web
+        run: npx tsx jobs/publish-rules.ts
       - name: Check the site answers
         if: success()
         run: bash scripts/check-site.sh "$SITE_URL" "$VERSION"

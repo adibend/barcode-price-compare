@@ -13,7 +13,7 @@ const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.ch
 if (!env.GMAIL_USER || !env.GMAIL_APP_PASSWORD) {
   console.log('No GMAIL_USER / GMAIL_APP_PASSWORD secrets: no email');
 } else {
-  await nodemailer.createTransport({ service: 'gmail', auth: { user: env.GMAIL_USER, pass: env.GMAIL_APP_PASSWORD } }).sendMail({
+  await nodemailer.createTransport({ service: 'gmail', auth: { user: env.GMAIL_USER, pass: env.GMAIL_APP_PASSWORD.replace(/\s/g, '') } }).sendMail({
     from: `"Sal Chacham" <${env.GMAIL_USER}>`,
     to: env.GMAIL_USER,
     subject: `Sal Chacham: ${run.name} ${mark} · v${version} · build ${run.run_number} · ${sha}`,
