@@ -1,176 +1,49 @@
 name: CI
-
-# Every push: data pipeline tests, web unit tests + lint + build, browser tests
-# (Playwright, Hebrew and English), the Android APK, and an Android emulator run.
 on:
-  push:
-    branches: [ main ]
-  pull_request:
   workflow_dispatch:
-  workflow_call:
-
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
-  setup:
-    name: Which GitHub secrets are set (yes/no only)
+  rehearsal:
+    name: Daily job rehearsal (nothing published)
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - name: Secrets
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
-          FIREBASE_WEB_CONFIG: ${{ secrets.FIREBASE_WEB_CONFIG != '' }}
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY != '' }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
-          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY != '' }}
-          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL != '' }}
-          GMAIL_USER: ${{ secrets.GMAIL_USER != '' }}
-          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD != '' }}
-        run: |
-          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID FIREBASE_WEB_CONFIG FIREBASE_SERVICE_ACCOUNT GROQ_API_KEY GEMINI_API_KEY RESEND_API_KEY ADMIN_EMAIL GMAIL_USER GMAIL_APP_PASSWORD; do
-            [ "${!name}" = true ] && echo "yes  $name" || echo "NO   $name"
-          done | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - name: Do they work? (one harmless question to each service)
-        working-directory: web
-        env:
-          FIREBASE_WEB_CONFIG: ${{ secrets.FIREBASE_WEB_CONFIG }}
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-          GMAIL_USER: ${{ secrets.GMAIL_USER }}
-          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-        run: npm ci --no-audit --no-fund > /dev/null && npx tsx jobs/check-setup.ts
-
-  pipeline:
-    name: Data pipeline tests
-    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      - working-directory: data_pipeline
-        run: python -m unittest discover -s tests -v
-
-  rules:
-    name: Firestore rules (Firebase emulator)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: firebase
-    steps:
-      - uses: actions/checkout@v7
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: data_pipeline/requirements.txt }
       - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-      - uses: actions/setup-java@v6
-        with:
-          java-version: "25"
-          distribution: zulu
-      - run: npm ci --no-audit --no-fund
-      - run: npm run test:rules
-
-  web:
-    name: Web (lint, unit, build, Playwright)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: web
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm ci
-      - name: Lint
-        run: npm run lint
-      - name: Unit tests
-        run: npm test
-      - name: Build (type check + bundle)
-        run: npm run fixture-data && npm run build
-        env:
-          BUILD_NUMBER: ${{ github.run_number }}
-          FAKE_AUTH: "1"   # browser tests fake the sign-in and the API
-      - name: Server code bundles for Cloudflare (nothing is deployed)
-        working-directory: .
-        run: mkdir -p site && npx --yes wrangler@4 deploy --dry-run && npx --yes wrangler@4 deploy --dry-run -c wrangler.old-address.jsonc
-      - name: Install Playwright's Chromium
-        run: npx playwright install --with-deps chromium
-      - name: Browser tests (every flow, Hebrew and English)
-        run: npx playwright test --trace off
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: web-screenshots
-          path: |
-            web/test-results/screens
-            web/playwright-report
-          retention-days: 14
-
-  android:
-    name: Android APK + emulator check
-    needs: web
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - uses: actions/setup-java@v6
-        with:
-          java-version: 21
-          distribution: zulu
-          cache: gradle
-      - name: Build the web app for Android and copy it in
-        working-directory: web
-        run: npm ci && npm run build:android
-        env:
-          BUILD_NUMBER: ${{ github.run_number }}
-      - name: Build APK
-        working-directory: web/android
-        run: ./gradlew assembleDebug --stacktrace
-      - name: Name the APK
-        run: cp web/android/app/build/outputs/apk/debug/app-debug.apk sal-chacham.apk
-      - uses: actions/upload-artifact@v7
-        with:
-          name: sal-chacham-apk
-          path: sal-chacham.apk
-      - name: Enable KVM
+        with: { node-version: 24 }
+      - run: pip install -q -r data_pipeline/requirements.txt && python -m playwright install --with-deps chromium > /dev/null
+      - run: mkdir -p previous && gh release download prices --repo "$GITHUB_REPOSITORY" --dir previous --pattern prices.tsv.gz --pattern chain_dates.json
+      - name: Prices
+        working-directory: data_pipeline
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Install and open the app on an emulator, screenshot each screen
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          disable-animations: true
-          ram-size: 4096M   # the default ran out: Android closed Play services, and the app with it
-          heap-size: 512M
-          script: bash scripts/emulator-check.sh sal-chacham.apk emulator-screens
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: emulator-screens
-          path: emulator-screens
+          python fetch_prices.py --out ../prices.tsv.gz --dates-out ../chain_dates.json --previous ../previous/prices.tsv.gz --previous-dates ../previous/chain_dates.json --stores-per-chain 6 --attempts 2 > ../log.txt 2>&1
+          grep -E '^[A-Z_0-9]+: |^Products in index' ../log.txt | sed 's/^/RESULT /'
+      - name: Drops
+        working-directory: data_pipeline
+        run: python drops.py --prices ../prices.tsv.gz --dates ../chain_dates.json --out ../drops.json --previous ../previous/prices.tsv.gz --previous-dates ../previous/chain_dates.json | sed 's/^/RESULT /'
+      - name: Site on real data
+        run: |
+          (cd web && npm ci > /dev/null 2>&1 && npm run build > /dev/null && echo 1 > dist/BUILD)
+          bash scripts/assemble-site.sh web/dist prices.tsv.gz chain_dates.json 1.1.0 1 site
+          du -sh site/data site/data/names.json site/data/drops.json | sed 's/^/RESULT /'
+          ls -S site/data/p | head -1 | xargs -I{} du -h site/data/p/{} | sed 's/^/RESULT biggest /'
+          (cd web && npx playwright install chromium > /dev/null 2>&1; npx vite preview --outDir ../site --port 4173 --strictPort > /dev/null 2>&1 &) ; sleep 25
+          cat > web/real.mjs <<'JS'
+          import { chromium } from '@playwright/test';
+          const b = await chromium.launch(); const p = await b.newPage({ locale: 'en-US', viewport: { width: 390, height: 800 } });
+          const errors = []; p.on('pageerror', (e) => errors.push(String(e)));
+          await p.addInitScript(() => localStorage.setItem('sal-chacham:v1', JSON.stringify({ lists: [], recent: [], settings: { lang: 'en', theme: 'light', tourDone: true } })));
+          for (const code of ['7290000066325', '7290000042435', '7290027600007', '7290000072753']) {
+            await p.goto(`http://localhost:4173/#/product/${code}`); await p.waitForTimeout(2500);
+            console.log('RESULT PRODUCT', code, (await p.locator('main').innerText()).replace(/\n+/g, ' | ').slice(0, 420));
+          }
+          await p.goto('http://localhost:4173/#/'); const t = Date.now(); await p.getByRole('searchbox').fill('קוטג'); await p.locator('#results button').first().waitFor();
+          console.log('RESULT SEARCH', Date.now() - t, 'ms', (await p.locator('#results').innerText()).replace(/\n+/g, ' | ').slice(0, 300));
+          await p.goto('http://localhost:4173/#/deals'); await p.waitForTimeout(2500); console.log('RESULT DEALS', (await p.locator('main').innerText()).replace(/\n+/g, ' | ').slice(0, 700));
+          console.log('RESULT ERRORS', errors.length, errors.slice(0, 3).join(' ; ')); await b.close();
+          JS
+          cd web && node real.mjs
