@@ -125,7 +125,10 @@ jobs:
 
   android:
     name: Android APK + emulator check
-    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -152,7 +155,7 @@ jobs:
         run: cp web/android/app/build/outputs/apk/debug/app-debug.apk sal-chacham.apk
       - uses: actions/upload-artifact@v7
         with:
-          name: sal-chacham-apk
+          name: sal-chacham-apk-${{ matrix.n }}
           path: sal-chacham.apk
       - name: Enable KVM
         run: |
@@ -172,5 +175,5 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: emulator-screens
+          name: emulator-screens-${{ matrix.n }}
           path: emulator-screens
